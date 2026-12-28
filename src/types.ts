@@ -13,10 +13,13 @@ export interface Member { name: string; departmentId: string; kind: Kind; joined
 /** A brand the agency works for. The code calls it a project. */
 export interface Project {
   id: string; name: string; brief: string; briefLink: string; services: string[]; platforms: string[];
-  /** How many of each output (see OUTPUTS in work.ts) the brand gets every month. */
+  /** A small square picture. Empty when there is none. */
+  logo?: string;
+  /** The brand's own pages, by platform (see PLATFORMS in work.ts). Only filled ones are kept. */
+  links?: Record<string, string>;
+  /** How many of each output (see OUTPUTS in work.ts) the brand gets every month. Ones typed in for the brand start with "own:". */
   monthly: Record<string, number>;
-  /** The day the current plan ends. */
-  dueDate: string; stage: Stage; addedBy: string; addedByName: string;
+  stage: Stage; addedBy: string; addedByName: string;
   ownerIds: string[]; memberIds: string[]; members: Record<string, Member>;
   /** One line for each task: status, due date, person, type of work, and the day it was posted. */
   tasks: Record<string, { s: Status; d: string; a: string; k: string; p: string }>;
@@ -24,7 +27,7 @@ export interface Project {
 }
 export interface ClientInfo { contactName: string; phone: string; email: string }
 export interface JoinRequest {
-  id: string; projectId: string; projectName: string; dueDate: string; fromId: string; fromName: string; toId: string; toName: string;
+  id: string; projectId: string; projectName: string; fromId: string; fromName: string; toId: string; toName: string;
   toManagerId: string | null; toDepartmentId: string; kind: 'own' | 'employee' | 'helper'; message: string;
   /** "assigned": given by their manager or management, so there is nothing to accept. */
   status: 'assigned' | 'pending' | 'accepted' | 'declined' | 'cancelled' | 'removed'; declineReason: string; seen: boolean; createdAt: Timestamp | null; respondedAt: Timestamp | null;
@@ -42,7 +45,7 @@ export interface Task {
 }
 export interface Update { id: string; projectId: string; projectName: string; authorId: string; authorName: string; text: string; link: string; createdAt: Timestamp | null }
 export interface Activity { id: string; projectId: string | null; projectName: string; actorId: string; actorName: string; text: string; createdAt: Timestamp | null }
-export interface BrandFields { name: string; brief: string; briefLink: string; services: string[]; platforms: string[]; monthly: Record<string, number>; dueDate: string }
+export interface BrandFields { name: string; brief: string; briefLink: string; services: string[]; platforms: string[]; monthly: Record<string, number>; logo: string; links: Record<string, string> }
 export interface TaskFields { title: string; details: string; assigneeId: string; dueDate: string; priority: Priority; kind: string; platform: string }
 /** `about` marks a comment that came with a review step: sent, changes asked for, or approved. */
 export interface TaskComment { id: string; authorId: string; authorName: string; text: string; createdAt: Timestamp | null; about?: 'review' | 'changes' | 'done' }

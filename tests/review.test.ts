@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { before, count, move, monthsTo, pieces, spanOf } from '../src/review';
+import { before, count, heading, lines, margin, middle, move, monthsTo, pace, pieces, spanOf, timing } from '../src/review';
 import type { Task } from '../src/types';
 const task = (dueDate: string, done?: string) => ({ dueDate, status: done ? 'done' : 'todo', completedAt: done ? { toDate: () => new Date(done), toMillis: () => +new Date(done) } : null }) as unknown as Task;
 describe('personal dashboard sums', () => {
@@ -14,6 +14,22 @@ describe('personal dashboard sums', () => {
   test('a running month is compared with the same days of the last one', () => {
     expect(before('month', '2026-12-01', '2026-12-10')).toEqual({ from: '2026-11-01', to: '2026-11-10' }); expect(before('month', '2026-03-01', '2026-03-31')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
     expect(before('month', '2026-11-01', '2026-12-10')).toEqual({ from: '2026-10-01', to: '2026-10-31' }); expect(before('week', '2026-12-23', '2026-12-23')).toEqual({ from: '2026-12-14', to: '2026-12-16' });
+  });
+  test('early and late are counted from the due date', () => {
+    const l = [task('2026-12-05', '2026-12-01T10:00:00'), task('2026-12-05', '2026-12-05T10:00:00'), task('2026-12-05', '2026-12-07T10:00:00'), task('2026-12-05', '2026-12-20T10:00:00')];
+    expect(l.map(margin)).toEqual([-4, 0, 2, 15]); expect(timing(l).map((x) => x.n)).toEqual([1, 0, 1, 1, 1]); expect(middle([-4, 0, 15])).toBe(0); expect(middle([])).toBeNull();
+    expect(margin({ ...l[3], sentAt: { toDate: () => new Date('2026-12-04T09:00:00') } } as Task)).toBe(-1);
+  });
+  test('pace adds up day by day and stops at today', () => {
+    const p = pace([task('2026-12-02', '2026-12-03T10:00:00'), task('2026-12-05', '2026-12-04T10:00:00'), task('2026-12-20'), task('2026-11-30', '2026-11-30T10:00:00')], '2026-12-01', '2026-12-10');
+    expect(p).toHaveLength(31); expect(p[2]).toEqual({ day: '2026-12-03', done: 1, due: 1, was: 0 }); expect(p[9].done).toBe(2); expect(p[10].done).toBeNull(); expect(p[30]).toEqual({ day: '2026-12-31', done: null, due: 3, was: null }); expect(p[29].was).toBe(1);
+  });
+  test('says where a month is heading only once there is enough to go on', () => {
+    const s = spanOf('month', '2026-12-01'); expect(heading(5, s, '2026-12-05')).toBeNull(); expect(heading(10, s, '2026-12-10')).toBe(31); expect(heading(10, s, '2026-12-31')).toBeNull(); expect(heading(0, s, '2026-12-10')).toBeNull();
+  });
+  test('a breakdown counts finished, earlier, open and late work for each line', () => {
+    const l = [task('2026-12-05', '2026-12-05T10:00:00'), task('2026-11-05', '2026-11-06T10:00:00'), task('2026-12-01'), task('2026-12-20')].map((t) => ({ ...t, platform: 'Instagram' }) as Task);
+    expect(lines(l, (t) => t.platform, spanOf('month', '2026-12-01'), spanOf('month', '2026-11-01'), '2026-12-10')).toMatchObject([{ key: 'Instagram', was: 1, open: 2, late: 1, x: { done: 1, onTime: 1 } }]);
   });
   test('waiting for approval never makes someone late', () => {
     const t = { ...task('2026-12-05', '2026-12-09T10:00:00'), sentAt: { toDate: () => new Date('2026-12-05T18:00:00') } } as Task; expect(count([t], spanOf('month', '2026-12-01'))).toMatchObject({ done: 1, onTime: 1, late: 0 });

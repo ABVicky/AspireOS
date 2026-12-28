@@ -23,6 +23,8 @@ export const Brands = createContext<Project[]>([]);
 export function useRights() { const { me } = useSession(); const list = useContext(Brands); return (t: Task) => taskRights(list.find((p) => p.id === t.projectId), me, t); }
 /** Every unfinished task in the agency. Management only. */
 export const useOpenTasks = (on: boolean) => useLive<Task>(on ? 'tasks:open' : null, () => query(collectionGroup(db, 'tasks'), where('status', 'in', OPEN)));
+/** Work finished since a day, across the agency. Management only. Asks for no more months than the page shows, to stay inside the free daily limit. */
+export const useDoneSince = (day: string | null) => useLive<Task>(day && `tasks:done:${day}`, () => query(collectionGroup(db, 'tasks'), where('completedAt', '>=', new Date(`${day}T00:00`))));
 export function useTasksOf(personId: string | null) {
   const { me } = useSession(); const g = collectionGroup(db, 'tasks');
   const mine = personId === me.id || me.role === 'management';

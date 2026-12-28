@@ -21,9 +21,9 @@ try {
   // Management adds a brand with its manager
   await boss.getByRole('link', { name: 'Add a new brand' }).first().click();
   await boss.getByRole('button', { name: 'Add brand' }).click();
-  await boss.getByText("Enter the brand's name.").waitFor(); await boss.getByText('Choose who manages this brand.').waitFor(); await shot(boss, 'brand-errors');
+  await boss.getByText("Enter the brand's name.").waitFor(); await boss.getByText('Choose at least one person to manage this brand.').waitFor(); await shot(boss, 'brand-errors');
   await boss.getByLabel('Brand name', { exact: true }).fill(name); await boss.getByLabel('What does the brand want?').fill('Opening campaign for a seaside hotel, with a reel and daily posts.');
-  await boss.getByText('Social media marketing', { exact: true }).click(); assert.equal(await boss.getByLabel('Reels and videos').inputValue(), '8'); await boss.getByLabel('Reels and videos').fill('3'); await boss.getByLabel('Plan ends on').fill('2027-12-01'); await boss.getByLabel('Contact person').fill('Secret Contact');
+  await boss.getByText('Social media handling', { exact: true }).click(); assert.equal(await boss.getByLabel('Reels and videos').inputValue(), '8'); await boss.getByLabel('Reels and videos').fill('3'); await boss.getByLabel('Contact person').fill('Secret Contact');
   const pick = boss.locator('.picker'); assert.equal(await pick.getByText('Zoya Ali').count(), 0); await pick.getByText('Sameer Khan').click();
   await boss.getByRole('button', { name: 'Add brand' }).click(); await boss.getByRole('heading', { name, level: 1 }).waitFor(); await boss.getByText('Secret Contact').waitFor(); step('management adds a brand and chooses its manager in one go');
   const news = sameer.getByRole('dialog', { name: 'A new brand for you' }); await news.getByRole('heading', { name }).waitFor(); await shot(sameer, 'given'); await news.getByRole('button', { name: 'Open brand' }).click(); await sameer.getByRole('heading', { name, level: 1 }).waitFor(); await sameer.getByText('Secret Contact').waitFor(); step('the manager is told live, with nothing to accept');

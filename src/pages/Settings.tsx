@@ -5,24 +5,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { setPhoto } from '../data';
 import { auth, db } from '../firebase';
 import { roleText } from '../lib';
+import { shrinkPhoto } from '../picture';
 import { useAct, useSession } from '../state';
 import { Avatar, Btn, PageTitle } from '../ui';
 import { GuideDialog } from './Guide';
 
-/** Crops a picture to a small square, so it loads fast and fits the free plan. */
-async function shrink(file: File) {
-  let img: ImageBitmap;
-  try { img = await createImageBitmap(file); } catch { throw new Error('That file could not be read as a picture. Try a JPG or PNG.'); }
-  const c = document.createElement('canvas'); c.width = c.height = 176; const side = Math.min(img.width, img.height); const g = c.getContext('2d')!;
-  g.fillStyle = '#fff'; g.fillRect(0, 0, 176, 176); g.imageSmoothingQuality = 'high'; g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 176, 176); img.close();
-  return c.toDataURL('image/jpeg', .82);
-}
 const Row = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => <li><span className="lead"><b>{title}</b><span className="soft">{text}</span></span>{children}</li>;
 
 export function SettingsPage() {
   const { me, deptName, find, leave } = useSession(); const { act, busy, say } = useAct(); const go = useNavigate(); const pick = useRef<HTMLInputElement>(null); const [guide, setGuide] = useState(false);
   const boss = me.managerId ? find(me.managerId)?.name : null;
-  const choose = async (f: File | undefined) => { if (!f) return; let p: string; try { p = await shrink(f); } catch (e) { say((e as Error).message, true); return; } await act(() => setPhoto(db, me.id, p), 'Profile picture updated'); };
+  const choose = async (f: File | undefined) => { if (!f) return; let p: string; try { p = await shrinkPhoto(f); } catch (e) { say((e as Error).message, true); return; } await act(() => setPhoto(db, me.id, p), 'Profile picture updated'); };
   return <><header className="page"><div><PageTitle>Settings</PageTitle><p className="soft">Your profile, password and help.</p></div></header>
     <div className="settings">
       <section className="panel" aria-label="Profile"><header><h2>Profile</h2><Link to={`/people/${me.id}`}>See your dashboard</Link></header>

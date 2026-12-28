@@ -3,14 +3,14 @@ import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment, ty
 import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Firestore } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import * as data from '../src/data';
-import { CHECKED, OUTPUTS, PLANS, PLATFORMS, POSTS, RESULTS, resultKey, SERVICES, USUAL, WORK, workOf } from '../src/work';
-import { OPEN } from '../src/lib';
+import { CHECKED, OUTPUTS, pageLink, pageProblem, PLANS, PLATFORMS, POSTS, RESULTS, resultKey, SERVICES, USUAL, WORK, workOf } from '../src/work';
+import { monthOf, OPEN } from '../src/lib';
 import type { JoinRequest, Meeting, Person, Project, Status, Task } from '../src/types';
 // @ts-expect-error plain JS helper
 import { seedPeople } from '../scripts/seed.mjs';
 
 let env: RulesTestEnvironment;
-const brand = { name: 'Test brand', brief: 'A brief that is long enough.', briefLink: '', services: ['SEO'], platforms: ['Instagram'], monthly: { stories: 4, reels: 2 } as Record<string, number>, dueDate: '2030-01-01' };
+const brand = { name: 'Test brand', brief: 'A brief that is long enough.', briefLink: '', services: ['SEO'], platforms: ['Instagram'], monthly: { stories: 4, reels: 2 } as Record<string, number>, logo: '', links: {} as Record<string, string> };
 const client = { contactName: 'A', phone: '1', email: 'a@b.c' };
 const task = { title: 'Do it', details: '', dueDate: '2029-12-01', priority: 'normal' as const, kind: '', platform: '' };
 
@@ -37,7 +37,7 @@ async function live() {
   return id;
 }
 
-beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-rules', firestore: { host: '127.0.0.1', port: 8080, rules: readFileSync(process.env.RULES ?? 'firestore.rules', 'utf8') } }); });
+beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-rules', firestore: { host: '127.0.0.1', port: Number(process.env.DB_PORT ?? 8080), rules: readFileSync(process.env.RULES ?? 'firestore.rules', 'utf8') } }); });
 beforeEach(async () => { await env.clearFirestore(); await admin(seedPeople); });
 afterAll(() => env.cleanup());
 
@@ -374,12 +374,48 @@ describe('gaps found in review stay closed', () => {
     await yes(start('meera', 'sameer', { ...brand, services: SERVICES, platforms: PLATFORMS, monthly: Object.fromEntries(OUTPUTS.map((o) => [o.id, 31])) }));
     for (const u of Object.values(USUAL)) for (const k of Object.keys(u)) expect(OUTPUTS.map((o) => o.id)).toContain(k);
     for (const o of OUTPUTS) { expect(o.kinds).toContain(o.make[0]); for (const k of o.kinds) expect(workOf(k), k).toBeTruthy(); }
-    await no(start('meera', 'sameer', { ...brand, platforms: ['MySpace'] })); await no(start('meera', 'sameer', { ...brand, services: ['Printing'] }));
+    await no(start('meera', 'sameer', { ...brand, platforms: ['MySpace'] })); expect(Object.keys(USUAL).sort()).toEqual([...SERVICES].sort()); expect(Object.keys(PLANS).sort()).toEqual([...SERVICES].sort());
     const me = await person('zoya'), make = (kind: string, platform = '', list?: string[]) => data.addTask(as('zoya'), me, null, { ...task, assigneeId: 'zoya', kind, platform }, me, list);
     for (const w of WORK) await yes(make(w.id, w.on, w.steps));
     for (const x of PLATFORMS) await yes(make('', x));
     await no(make('invoice')); await no(make('reel', 'MySpace'));
     for (const [title, kind, on] of Object.values(PLANS).flat()) { expect(workOf(kind), title).toBeTruthy(); expect(['', ...PLATFORMS]).toContain(on); }
+  });
+  test('management can type a service that is not on the list', async () => {
+    const of = (services: unknown) => start('meera', 'sameer', { ...brand, services } as typeof brand), many = (n: number) => Array.from({ length: n }, (_, i) => `Service ${i}`);
+    await yes(of(['SEO', 'Influencer marketing'])); await yes(of(many(10)));
+    for (const bad of [[], ['A'], ['x'.repeat(51)], ['SEO', 'SEO'], many(11), [...many(9), 5], ['SEO', 12345], ['SEO', { x: 1 }], ['One\nTwo'.repeat(20)], 'SEO']) await no(of(bad));
+  });
+  test('a brand keeps a small logo and links to its own pages', async () => {
+    const logo = 'data:image/jpeg;base64,/9j/4AAQ+w==', links = Object.fromEntries(PLATFORMS.map((x) => [x, 'https://example.com/' + 'a'.repeat(270)]));
+    const of = (v: object) => start('meera', 'sameer', { ...brand, ...v } as typeof brand); await yes(of({ logo, links })); await yes(of({ logo: '', links: {} })); await yes(of({ links: { Website: 'http://old-site.example' } }));
+    const badLinks = [{ MySpace: 'https://a.example' }, { Website: 'javascript:alert(1)' }, { Website: '' }, { Website: 5 }, { Website: 'https://' + 'a'.repeat(2000) }, { Website: 'https://a.example x' }, { Website: 'https://a.example\nhttps://b.example' }, { Instagram: 'https://a.example', Website: 'no' }, 'https://a.example'];
+    for (const l of badLinks) await no(of({ links: l })).catch(() => { throw new Error(`accepted ${JSON.stringify(l).slice(0, 80)}`); }); for (const l of ['https://example.com/a.jpg', 'data:image/svg+xml;base64,AAAA', 5, 'data:image/jpeg;base64,' + 'A'.repeat(24000)]) await no(of({ logo: l }));
+    const id = await live(), set = async (who: string, v = { logo, links }) => data.setPages(as(who), await person(who), await project(id), v);
+    for (const n of [32, -1, 1.5, '5', null, true]) await no(of({ monthly: { reels: 4, seo: n } })); await yes(of({ monthly: {} }));
+    await yes(set('sameer')); await yes(set('meera')); await no(set('zoya')); await no(set('priya')); await no(set('sameer', { logo: 'x', links: {} }));
+    await no(updateDoc(doc(as('sameer'), 'projects', id), { links: {}, name: 'New name' }));
+    // The longest links and every kind of change still fit the limit on rule size.
+    await yes(data.editBrand(as('meera'), await person('meera'), await project(id), { ...brand, logo, links, services: Array.from({ length: 10 }, (_, i) => `Service ${i}`), platforms: PLATFORMS, monthly: Object.fromEntries(OUTPUTS.map((o) => [o.id, 31])) } as typeof brand, client));
+  });
+  test('the manager changes the monthly deliverables and adds their own', async () => {
+    const own = { 'own:Podcast episodes': 4 }, of = (monthly: object) => start('meera', 'sameer', { ...brand, monthly } as typeof brand);
+    await yes(of(own)); await yes(of({ ...Object.fromEntries(OUTPUTS.map((o) => [o.id, 31])), ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`own:Deliverable ${i}`, 31])) }));
+    for (const m of [{ 'own:': 1 }, { 'own:x': 1 }, { 'own:Fine': '3' }, { 'own:Fine': 32 }, { Podcasts: 2 }, { ['own:' + 'a'.repeat(41)]: 1 }, Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`own:Deliverable ${i}`, 1]))]) await no(of(m));
+    const id = await live(), set = async (who: string, m: Record<string, number>) => data.setMonthly(as(who), await person(who), await project(id), m);
+    await yes(set('sameer', { ...own, reels: 3 })); expect((await project(id)).monthly).toEqual({ ...own, reels: 3 }); await yes(set('meera', own)); await no(set('zoya', own)); await no(set('priya', own)); await no(set('sameer', { money: 5 }));
+    await no(updateDoc(doc(as('sameer'), 'projects', id), { monthly: own, services: ['Other'] })); await no(updateDoc(doc(as('meera'), 'projects', id), { dueDate: '2030-01-01' }));
+    // Its tasks count towards it, and the manager checks them.
+    await data.addTask(as('sameer'), await person('sameer'), await project(id), { ...task, assigneeId: 'zoya', kind: 'own:Podcast episodes' }, await person('zoya'), []);
+    const now = await project(id), key = Object.keys(now.tasks).find((k) => now.tasks[k].k === 'own:Podcast episodes')!; expect(monthOf(now, '2029-12').find((x) => x.o.id === 'own:Podcast episodes')).toMatchObject({ want: 4, planned: 1, done: 0 });
+    await no(data.setTaskStatus(as('zoya'), await person('zoya'), await taskOf(id, key), 'done')); await yes(data.setTaskStatus(as('zoya'), await person('zoya'), await taskOf(id, key), 'review')); await yes(data.setTaskStatus(as('sameer'), await person('sameer'), await taskOf(id, key), 'done'));
+    // Taking it off the list keeps the finished work.
+    await yes(set('sameer', {})); expect(monthOf(await project(id), '2029-12').find((x) => x.o.id === 'own:Podcast episodes')).toMatchObject({ want: 0, planned: 1, done: 1 });
+  });
+  test('typed links become full ones, and a link to the wrong place is caught', () => {
+    expect(pageLink('Instagram', ' @bloom ')).toBe('https://www.instagram.com/bloom'); expect(pageLink('YouTube', '@bloom')).toBe('https://www.youtube.com/@bloom'); expect(pageLink('Website', 'bloom.example')).toBe('https://bloom.example'); expect(pageLink('Website', 'HTTP://bloom.example')).toBe('http://bloom.example'); expect(pageLink('Facebook', '')).toBe('');
+    for (const [on, s] of [['Instagram', 'instagram.com/a'], ['Facebook', 'https://m.facebook.com/a'], ['YouTube', 'youtu.be/a'], ['LinkedIn', 'in.linkedin.com/company/a'], ['Google', 'https://maps.app.goo.gl/a'], ['Google', 'google.co.in/maps/a'], ['Website', 'https://a.co.in']]) expect(pageProblem(on, s), s).toBe('');
+    for (const [on, s] of [['Instagram', 'facebook.com/a'], ['Facebook', 'notfacebook.com/a'], ['Website', 'hello'], ['Website', 'two words.com'], ['Google', 'evilgoogle.com'], ['Website', 'javascript:alert(1)'], ['Instagram', 'bloomcafe']]) expect(pageProblem(on, s), s).not.toBe('');
   });
   test('money cannot be saved with a brand', async () => {
     await no(data.addBrand(as('meera'), await person('meera'), brand, { ...client, value: '100' } as typeof client, await person('sameer')));
@@ -391,7 +427,6 @@ describe('gaps found in review stay closed', () => {
     await yes(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, assigneeId: 'zoya', kind: 'reel', platform: 'Instagram' }, await person('zoya')));
   });
   test('malformed brands are refused', async () => {
-    await no(start('meera', 'sameer', { ...brand, dueDate: '2030-99-99' }));
     await no(start('meera', 'sameer', { ...brand, services: [{ x: 1 }] as unknown as string[] }));
   });
 });

@@ -12,21 +12,22 @@ Open http://127.0.0.1:5173 and pick a sample person. Everything runs locally wit
 
 ## Check it
 
-- `npm run test:rules` checks who can see and do what. Stop the demo first, since both use the same ports. While the demo is running, use `npx vitest run tests/rules.test.ts` instead; it leaves the sample data alone.
+- `npm run test:rules` checks who can see and do what. It starts its own database, so the demo can stay on.
 - `npm run test:motion` checks live changes, dragging, Undo and the reduced-motion setting with two people at once. Start the demo first; it uses up the Bloom Cafe sample project, so restart the demo afterwards.
 - `npm run test:tasks` checks task management with four people at once: giving tasks, My tasks, checklists, comments, board and calendar. Start the demo first, and restart it afterwards.
+- `npm run test:phone` checks the phone view: the bottom menu, the task board, filters and pop-ups. Start the demo first.
 - `npm run test:settings` checks the navbar, search, profile picture and logging out. Start the demo first.
-- `npm run test:work` checks types of work, platforms, ready plans and the monthly plan. Start the demo first, and restart it afterwards.
-- `npm run test:dashboard` checks everyone's own dashboard by day, week and month. Start the demo first, and restart it afterwards. `npx vitest run tests/review.test.ts` checks the sums behind it.
+- `npm run test:work` checks types of work, platforms, brand logos and page links, ready plans and the monthly plan. Start the demo first, and restart it afterwards.
+- `npm run test:dashboard` checks the personal, team and agency dashboards by day, week and month. Start the demo first, and restart it afterwards. `npx vitest run tests/review.test.ts` checks the sums behind it.
 - `npm run test:home` checks Home for management, managers and employees. Start the demo first.
 - `npm run test:reviews` checks sending work for review, meeting notes, today's posts and the monthly report. Start the demo first, and restart it afterwards.
-- `npm run test:screens` runs all the screen tests above side by side, in about a minute. Start the demo first. Each group gets its own copy of the sample data, so the demo itself is left alone.
+- `npm run test:screens` runs all the screen tests above side by side, in about a minute. It starts its own database, so the demo can be on or off and is never slowed down or changed.
 - `npm run test:workflow` clicks through the whole workflow in Chrome. Start the demo first.
 - `npm run build` checks the code and builds the site into `dist`.
 
 ## Change what the agency offers
 
-Services, platforms, types of work, what needs approval (`CHECKED`), what counts as a post (`POSTS`), the results in a report (`RESULTS`), checklists, ready plans and the usual monthly amounts for each service (`USUAL`) are in `src/work.ts`. All of these except the checklists, plans and usual amounts are also listed in `firestore.rules`; a test fails if they stop matching.
+Services, platforms, types of work, what needs approval (`CHECKED`), what counts as a post (`POSTS`), the results in a report (`RESULTS`), checklists, ready plans and the usual monthly amounts for each service (`USUAL`) are in `src/work.ts`. Management can also type any other service on a brand, up to 10 for each brand. Everything except the services, checklists, plans and usual amounts is also listed in `firestore.rules`; a test fails if they stop matching.
 
 ## Put it online
 
@@ -52,6 +53,8 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 ## Things to know
 
 - **Backups:** the free plan has none. Export regularly, or move to the pay-as-you-go plan before the whole agency relies on this.
+- **Brand logos** are shrunk in the browser (`src/picture.ts`) and saved with the brand, because the free plan has no file storage. Page links are checked in `PAGES` in `src/work.ts`. Management and the brand's manager can change both.
+- **Monthly deliverables** are the eight in `OUTPUTS`, plus any typed in for one brand. Typed ones are saved with `own:` in front of the name, and tasks use the same id as their type of work.
 - **Posting** is done by hand on each platform. The app lists what is due and keeps the live link.
 - **Report results** (followers, reach and so on) are typed in by hand.
 - **Files** are links, for example to Google Drive. The people who need a file must also have access to it there.

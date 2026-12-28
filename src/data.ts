@@ -16,9 +16,9 @@ function log(b: WriteBatch, db: Firestore, me: Person, p: { id: string | null; n
 // ---------- brands: management adds one with its manager, and the manager adds the team ----------
 const memberLine = (x: Person, kind: 'owner' | 'employee' | 'helper') => ({ name: x.name, departmentId: x.departmentId, kind, joinedAt: now() });
 /** Tells someone they were put on a brand. There is nothing to accept. */
-function give(b: WriteBatch, db: Firestore, me: Person, p: { id: string; name: string; dueDate: string }, to: Person, own: boolean) {
+function give(b: WriteBatch, db: Firestore, me: Person, p: { id: string; name: string }, to: Person, own: boolean) {
   b.set(requestRef(db, p.id, to.id), {
-    projectId: p.id, projectName: p.name, dueDate: p.dueDate, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
+    projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
     toId: to.id, toName: to.name, toManagerId: to.managerId, toDepartmentId: to.departmentId,
     kind: own ? 'own' : 'employee', message: '', status: 'assigned', declineReason: '', seen: false, createdAt: now(), respondedAt: now(),
   });
@@ -46,8 +46,18 @@ export async function editBrand(db: Firestore, me: Person, p: Project, f: BrandF
   const snaps = await Promise.all(['tasks', 'requests'].map((x) => getDocs(collection(db, 'projects', p.id, x))));
   await inParts(db, snaps.flatMap((s) => s.docs.map((d): Change => [d.ref, { projectName: f.name }])));
 }
+/** The brand's manager and management keep its logo and page links up to date. */
+export async function setPages(db: Firestore, me: Person, p: Project, f: Pick<BrandFields, 'logo' | 'links'>) {
+  const b = writeBatch(db); b.update(projectRef(db, p.id), { ...f, updatedAt: now() });
+  log(b, db, me, { id: p.id, name: p.name }, 'changed the logo or page links'); await b.commit();
+}
+/** The brand's manager and management decide what it gets each month. */
+export async function setMonthly(db: Firestore, me: Person, p: Project, monthly: BrandFields['monthly']) {
+  const b = writeBatch(db); b.update(projectRef(db, p.id), { monthly, updatedAt: now() });
+  log(b, db, me, { id: p.id, name: p.name }, 'changed the monthly deliverables'); await b.commit();
+}
 /** Puts someone on a brand straight away: management adds a manager, a manager adds their own people. */
-export async function assign(db: Firestore, me: Person, p: Project, to: Person, own: boolean) {
+export async function assign(db: Firestore, me: Person, p: Pick<Project, 'id' | 'name'>, to: Person, own: boolean) {
   const b = writeBatch(db);
   b.update(projectRef(db, p.id), { memberIds: arrayUnion(to.id), [`members.${to.id}`]: memberLine(to, own ? 'owner' : 'employee'), ...(own ? { ownerIds: arrayUnion(to.id) } : {}), updatedAt: now() });
   give(b, db, me, p, to, own);
@@ -59,7 +69,7 @@ export async function assign(db: Firestore, me: Person, p: Project, to: Person, 
 export async function sendRequest(db: Firestore, me: Person, p: Project, to: Person, message: string) {
   const b = writeBatch(db);
   b.set(requestRef(db, p.id, to.id), {
-    projectId: p.id, projectName: p.name, dueDate: p.dueDate, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
+    projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
     toId: to.id, toName: to.name, toManagerId: to.managerId, toDepartmentId: to.departmentId,
     kind: to.departmentId === me.departmentId ? 'employee' : 'helper',
     message, status: 'pending', declineReason: '', seen: false, createdAt: now(), respondedAt: null,

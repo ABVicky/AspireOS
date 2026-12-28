@@ -7,13 +7,12 @@ import { addMonths, BRAND, dayText, isPost, monthName, monthOf, statusText, this
 import { useAct, useLive, useSession } from '../state';
 import type { Project, Report, ReportFields, Task } from '../types';
 import { BrandMark, Btn, Dialog, Field, OutputMark, PlatformMark, Problem, Skeleton } from '../ui';
-import { OUTPUTS, RESULTS, resultKey, workOf } from '../work';
+import { isOwn, OUTPUTS, outputsIn, RESULTS, resultKey, workOf } from '../work';
 
-const ADS = ['Performance marketing', 'Lead generation', 'Digital marketing'];
 const num = (n: number) => n.toLocaleString('en-IN');
 const full = (m: string) => new Date(`${m}-01T12:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 /** Where this brand's results come from. Anything already typed in stays, even if the platform was removed. */
-const sourcesOf = (p: Project, had: Record<string, number>) => Object.entries(RESULTS).filter(([from, l]) => p.platforms.includes(from) || (from === 'Ads' && p.services.some((s) => ADS.includes(s))) || l.some((w) => resultKey(from, w) in had));
+const sourcesOf = (p: Project, had: Record<string, number>) => Object.entries(RESULTS).filter(([from, l]) => p.platforms.includes(from) || (from === 'Ads' && (p.services.includes('Performance marketing') || (p.monthly?.campaigns ?? 0) > 0)) || l.some((w) => resultKey(from, w) in had));
 
 /** One month of a brand, ready to print or save as a PDF for the client. The work comes from the tasks. */
 export function ReportTab({ p, tasks, loading, canWrite }: { p: Project; tasks: Task[]; loading: boolean; canWrite: boolean }) {
@@ -23,7 +22,7 @@ export function ReportTab({ p, tasks, loading, canWrite }: { p: Project; tasks: 
   const it = r.data.find((x) => x.id === m), old = r.data.find((x) => x.id === addMonths(m, -1)), res = it?.results ?? {};
   // Only work with a type is shown. The report task itself and untyped tasks are for the team, not the client.
   const due = tasks.filter((t) => t.dueDate.startsWith(m) && t.kind && t.kind !== 'report'), done = due.filter((t) => t.status === 'done').sort((a, b) => (a.postedOn || a.dueDate).localeCompare(b.postedOn || b.dueDate)), open = due.filter((t) => t.status !== 'done');
-  const made = monthOf(p, m).filter((x) => x.done), groups = [...OUTPUTS.map((o) => [o.label, o.id, done.filter((t) => o.kinds.includes(t.kind))] as const), ['Other work', '', done.filter((t) => !OUTPUTS.some((o) => o.kinds.includes(t.kind)))] as const].filter(([, , l]) => l.length);
+  const made = monthOf(p, m).filter((x) => x.done), groups = [...outputsIn(done.map((t) => t.kind)).map((o) => [o.label, o.id, done.filter((t) => o.kinds.includes(t.kind))] as const), ['Other work', '', done.filter((t) => !isOwn(t.kind) && !OUTPUTS.some((o) => o.kinds.includes(t.kind)))] as const].filter(([, , l]) => l.length);
   const sources = sourcesOf(p, res).map(([from, l]) => [from, l.filter((w) => resultKey(from, w) in res)] as const).filter(([, l]) => l.length); const notOut = done.filter((t) => isPost(t.kind) && !t.postedOn).length, noLink = done.filter((t) => t.postedOn && !t.liveLink).length;
   // The page title becomes the suggested file name.
   const print = () => { const was = document.title; document.title = `${p.name} report ${full(m)}`; addEventListener('afterprint', () => { document.title = was; }, { once: true }); window.print(); };
@@ -36,7 +35,7 @@ export function ReportTab({ p, tasks, loading, canWrite }: { p: Project; tasks: 
       {made.length > 0 && <section><h3>What we made</h3><ul className="made">{made.map((x) => <li key={x.o.id}><OutputMark id={x.o.id} /><b>{x.done}</b><span>{x.o.label}</span></li>)}</ul></section>}
       {groups.length ? groups.map(([label, , l]) => <section key={label}><h3>{label}</h3><table><thead className="sr"><tr><th>Date</th><th>Work</th><th>Platform</th><th>Link</th></tr></thead><tbody>{l.map((t) => <tr key={t.id}><td>{dayText(t.postedOn || t.dueDate)}</td><td>{t.title}</td><td>{t.platform || workOf(t.kind)?.label}</td><td>{t.liveLink && <a href={t.liveLink} target="_blank" rel="noopener noreferrer">See it live<span className="sr">: {t.title}</span></a>}</td></tr>)}</tbody></table></section>) : <section><p className="soft">No finished work in {full(m)} yet.</p></section>}
       {it?.next && <section><h3>What is next</h3><p className="words">{it.next}</p></section>}
-      <footer><BrandMark name={p.name} size="s" /><span>Prepared by {find(it?.updatedBy ?? p.ownerIds[0])?.name ?? it?.updatedByName ?? BRAND}, {BRAND}</span></footer></article>
+      <footer><BrandMark id={p.id} name={p.name} size="s" /><span>Prepared by {find(it?.updatedBy ?? p.ownerIds[0])?.name ?? it?.updatedByName ?? BRAND}, {BRAND}</span></footer></article>
     {edit && <ReportDialog p={p} m={m} it={it} onClose={() => setEdit(false)} />}</section>;
 }
 function ReportDialog({ p, m, it, onClose }: { p: Project; m: string; it?: Report; onClose: () => void }) {

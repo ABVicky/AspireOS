@@ -20,7 +20,7 @@ export function MoveDialog({ t, to, save, busy, onClose }: { t: Task; to: 'revie
   return createPortal(<Dialog title={send ? 'Send for review' : 'Ask for changes'} onClose={onClose}><form onSubmit={go} noValidate><div className="body">
     <p><b>{t.title}</b><br /><span className="soft">{send ? `${who ?? 'A manager'} will check it, then approve it or ask for changes.` : `It goes back to ${find(t.assigneeId)?.name ?? t.assigneeName} with your note.`}</span></p>
     {send && <Field label="Link to the work" optional hint="A Google Drive or Canva link, for example." error={tried ? badLink(link) : ''}>{(a) => <input {...a} data-autofocus type="url" maxLength={500} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />}</Field>}
-    <Field label={send ? 'Note' : 'What should change?'} optional={send} error={!send && tried && words.trim().length < 2 ? 'Say what should change.' : ''}>{(a) => <textarea {...a} data-autofocus={send ? undefined : true} rows={send ? 2 : 4} maxLength={1400} value={words} onChange={(e) => setWords(e.target.value)} />}</Field></div>
+    <Field label={send ? 'Note' : 'What should change?'} optional={send} must={!send} error={!send && tried && words.trim().length < 2 ? 'Say what should change.' : ''}>{(a) => <textarea {...a} data-autofocus={send ? undefined : true} rows={send ? 2 : 4} maxLength={1400} value={words} onChange={(e) => setWords(e.target.value)} />}</Field></div>
     <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{send ? <><Send size={16} aria-hidden="true" />Send for review</> : 'Ask for changes'}</Btn></footer></form></Dialog>, document.body);
 }
 /** Makes web links in a comment clickable. */

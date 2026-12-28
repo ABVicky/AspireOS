@@ -1,3 +1,5 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-export default defineConfig({ plugins: [react()], server: { port: 5173, strictPort: true } });
+// Firebase and React rarely change, so phones keep them saved between updates of the app.
+const groups = [{ name: 'firebase', test: /node_modules\/(@firebase|firebase|idb)\// }, { name: 'react', test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\// }];
+export default defineConfig({ plugins: [react()], server: { port: 5173, strictPort: true }, build: { chunkSizeWarningLimit: 700, rolldownOptions: { output: { codeSplitting: { groups } } } } });

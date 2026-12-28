@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 /** True when the person has asked their device for less movement. */
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** True on a phone-sized screen. The same width as the phone styles in style.css. */
+const small = matchMedia('(max-width: 760px)');
+export const usePhone = () => useSyncExternalStore((f) => { small.addEventListener('change', f); return () => small.removeEventListener('change', f); }, () => small.matches);
 const MOVE = 'cubic-bezier(0.25, 1, 0.5, 1)', ENTER = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /** Children marked data-glide slide to their new place when the list changes, and new ones appear softly. */
@@ -14,10 +17,10 @@ export function useGlide<T extends HTMLElement>() {
     const quiet = !before || before.width !== o.width || items.length > 80 || calm() || document.hidden;
     const starts = items.map((el) => { // Something still moving carries on from where it is now.
       const id = el.dataset.glide!, r = running.current.get(id);
-      if (r?.el === el && r.a.playState === 'running') { const b = el.getBoundingClientRect(); r.a.cancel(); return { x: b.left - o.left, y: b.top - o.top }; }
+      if (r?.el === el && r.a.playState === 'running') { const b = el.getBoundingClientRect(); r.a.cancel(); return { x: b.left - o.left + box.scrollLeft, y: b.top - o.top }; }
       return before?.at.get(id);
     });
-    items.forEach((el) => { const b = el.getBoundingClientRect(); at.set(el.dataset.glide!, { x: b.left - o.left, y: b.top - o.top }); });
+    items.forEach((el) => { const b = el.getBoundingClientRect(); at.set(el.dataset.glide!, { x: b.left - o.left + box.scrollLeft, y: b.top - o.top }); });
     if (!quiet) items.forEach((el, i) => {
       const id = el.dataset.glide!, from = starts[i], to = at.get(id)!; let a: Animation | undefined;
       if (!from) a = el.animate([{ opacity: 0, transform: 'translateY(10px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: ENTER });
@@ -33,13 +36,34 @@ export function Glide({ as = 'div', className, children }: { as?: 'div' | 'ul'; 
   return as === 'ul' ? <ul ref={ref} className={className}>{children}</ul> : <div ref={ref} className={className}>{children}</div>;
 }
 
-/** A group with one highlight that slides to whichever item is chosen. */
-export function Slide({ as: As = 'div', className = '', children, ...rest }: { as?: 'div' | 'nav'; className?: string; children: ReactNode; role?: string; 'aria-label'?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
+/** Brings a page or tab in from the side it lives on: 1 from the right, -1 from the left, 0 from just below. */
+export function comeIn(el: Element | null | undefined, dir: number) {
+  if (!el || calm() || document.hidden) return;
+  el.animate([{ opacity: 0, transform: dir ? `translateX(${dir * 22}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: ENTER });
+}
+
+let greeted = false;
+/** True the first time Home opens after the app loads, so the opening plays once and not on every visit. */
+export function useIntro() {
+  const [first] = useState(!greeted);
+  useEffect(() => { const t = setTimeout(() => { greeted = true; }, 600); return () => { clearTimeout(t); greeted = true; }; }, []);
+  return first;
+}
+/** The curves from the Aspire logo. With `draw` they draw themselves once, then a light runs along them. */
+export function Curves({ draw }: { draw?: boolean }) {
+  const d = ['M160 300V130a45 45 0 0 0-90 0v165a90 90 0 0 0 180 0V20', 'M335 20v275a170 170 0 0 1-130 145'];
+  return <svg className={draw ? 'curves draw' : 'curves'} viewBox="0 0 420 460" aria-hidden="true">{d.map((x) => <path key={x} d={x} pathLength={1} />)}{draw && d.map((x) => <path key={`${x} light`} className="light" d={x} pathLength={1} />)}</svg>;
+}
+
+/** A group with one highlight that slides to whichever item is chosen. With `swap`, what follows it slides in from the same side. */
+export function Slide({ as: As = 'div', className = '', swap, children, ...rest }: { swap?: boolean; as?: 'div' | 'nav'; className?: string; children: ReactNode; role?: string; 'aria-label'?: string }) {
+  const ref = useRef<HTMLDivElement>(null); const last = useRef(-1);
   const place = () => {
     const box = ref.current, on = box?.querySelector<HTMLElement>('[aria-pressed=true], [aria-current=page]'); if (!box) return;
     box.classList.toggle('none', !on); if (!on) return;
     for (const [k, v] of [['--x', on.offsetLeft], ['--y', on.offsetTop], ['--w', on.offsetWidth], ['--h', on.offsetHeight]] as const) box.style.setProperty(k, `${v}px`);
+    const at = [...box.children].indexOf(on), was = last.current; last.current = at;
+    if (swap && was >= 0 && was !== at) for (let el = (box.nextElementSibling ? box : box.parentElement!).nextElementSibling; el; el = el.nextElementSibling) comeIn(el, Math.sign(at - was));
     if (!box.classList.contains('ready')) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('ready')));
   };
   useLayoutEffect(place);

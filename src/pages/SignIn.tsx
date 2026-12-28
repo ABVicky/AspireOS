@@ -1,31 +1,45 @@
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
-import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, ArrowRight, CircleAlert, Eye, EyeOff, LockKeyhole, Mail, MailCheck } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Logo } from '../App';
 import { auth, configured } from '../firebase';
+import { Flow } from '../flow';
+import { errorText } from '../lib';
 import { useAct, useSession } from '../state';
-import { Btn, Field, Problem } from '../ui';
+import { Avatar, Btn, Field, Problem } from '../ui';
 
+type Mode = 'in' | 'new' | 'reset';
+const WORDS: Record<Mode, { title: string; say: string; go: string; wait: string }> = {
+  in: { title: 'Welcome back', say: 'Sign in to see what is on your plate today.', go: 'Sign in', wait: 'Signing in' },
+  new: { title: 'Create your account', say: 'Use the work email that management added for you.', go: 'Create account', wait: 'Creating your account' },
+  reset: { title: 'Reset your password', say: 'We will email you a link to choose a new one.', go: 'Send reset link', wait: 'Sending' },
+};
 export function SignIn() {
-  const [mode, setMode] = useState<'in' | 'new' | 'reset'>('in');
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
-  const { act, busy } = useAct();
+  const [mode, setMode] = useState<Mode>('in'); const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false); const [caps, setCaps] = useState(false); const [wrong, setWrong] = useState(''); const [sent, setSent] = useState(''); const [busy, setBusy] = useState(false); const w = WORDS[mode];
+  const turn = (m: Mode) => { setMode(m); setWrong(''); setSent(''); setShow(false); };
   const go = async (e: FormEvent) => {
-    e.preventDefault(); const m = email.trim().toLowerCase();
-    if (mode === 'in') await act(() => signInWithEmailAndPassword(auth, m, password));
-    if (mode === 'new') await act(async () => { const c = await createUserWithEmailAndPassword(auth, m, password); await sendEmailVerification(c.user); });
-    if (mode === 'reset' && (await act(() => sendPasswordResetEmail(auth, m), 'If that email has an account, a reset link is on its way.')).ok) setMode('in');
+    e.preventDefault(); const m = email.trim().toLowerCase(); setWrong(''); setSent('');
+    if (!navigator.onLine) return setWrong('No connection. Check your internet and try again.');
+    setBusy(true);
+    try {
+      if (mode === 'in') await signInWithEmailAndPassword(auth, m, password);
+      if (mode === 'new') { const c = await createUserWithEmailAndPassword(auth, m, password); await sendEmailVerification(c.user); }
+      if (mode === 'reset') { await sendPasswordResetEmail(auth, m); turn('in'); setSent('If that email has an account, a reset link is on its way.'); }
+    } catch (x) { setWrong(errorText(x)); } finally { setBusy(false); }
   };
-  const t = { in: ['Sign in', 'Sign in'], new: ['Create your account', 'Create account'], reset: ['Reset your password', 'Send reset link'] }[mode];
-  return <div className="gate"><div className="gate-side"><Logo /><p>Every brand, every platform, and who is working on it right now.</p>
-    <ol className="gate-trail" aria-hidden="true">{['Management adds a brand', 'A manager takes charge', 'The team plans the month', 'Stories, reels and campaigns go live'].map((s) => <li key={s}>{s}</li>)}</ol></div>
-    <div className="gate-main"><form onSubmit={go}><h1>{t[0]}</h1>
+  const lock = (e: KeyboardEvent) => setCaps(e.getModifierState?.('CapsLock') ?? false);
+  return <div className="gate"><div className="gate-side"><Flow /><Logo /><p><span>Every brand,</span> <span>all in one place.</span></p></div>
+    <main className="gate-main"><section className="gate-card" aria-label={w.title}><form onSubmit={go} key={mode}><header><h1>{w.title}</h1><p className="soft">{w.say}</p></header>
       {!configured && <Problem>Firebase is not connected yet. See README.md.</Problem>}
-      {mode === 'new' && <p className="soft">Use the work email that management added for you.</p>}
-      <Field label="Work email">{(p) => <input {...p} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-      {mode !== 'reset' && <Field label="Password" hint={mode === 'new' ? 'At least 10 characters.' : undefined}>{(p) => <input {...p} type="password" autoComplete={mode === 'new' ? 'new-password' : 'current-password'} minLength={mode === 'new' ? 10 : undefined} required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>}
-      <Btn type="submit" look="main" disabled={busy || !configured}>{t[1]}</Btn>
-      <div className="alt">{mode === 'in' ? <><button type="button" className="text-btn" onClick={() => setMode('new')}>First time here? Create your account</button><button type="button" className="text-btn" onClick={() => setMode('reset')}>Forgot password</button></> : <button type="button" className="text-btn" onClick={() => setMode('in')}>Back to sign in</button>}</div>
-    </form>{import.meta.env.VITE_DEMO === '1' && <DemoPeople />}</div></div>;
+      {sent && <p className="gate-note good" role="status"><MailCheck size={19} aria-hidden="true" />{sent}</p>}
+      <Field must label="Work email">{(p) => <span className="with-sign"><Mail size={19} aria-hidden="true" /><input {...p} type="email" autoComplete="username" placeholder="you@company.com" required value={email} onChange={(e) => setEmail(e.target.value)} /></span>}</Field>
+      {mode !== 'reset' && <Field must label="Password" hint={caps ? 'Caps Lock is on.' : mode === 'new' ? 'At least 10 characters.' : undefined}>{(p) => <span className="with-sign"><LockKeyhole size={19} aria-hidden="true" /><input {...p} type={show ? 'text' : 'password'} autoComplete={mode === 'new' ? 'new-password' : 'current-password'} minLength={mode === 'new' ? 10 : undefined} required value={password} onKeyUp={lock} onKeyDown={lock} onBlur={() => setCaps(false)} onChange={(e) => setPassword(e.target.value)} />
+        <button type="button" className="icon-btn" aria-pressed={show} aria-label="Show password" title={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button></span>}</Field>}
+      {wrong && <p className="gate-note bad" role="alert"><CircleAlert size={19} aria-hidden="true" />{wrong}</p>}
+      <div className="gate-go"><Btn type="submit" look="main" disabled={busy || !configured}>{busy ? <><span className="spin" aria-hidden="true" />{w.wait}</> : <>{w.go}<ArrowRight size={18} aria-hidden="true" /></>}</Btn>{mode === 'in' && <button type="button" className="text-btn" onClick={() => turn('reset')}>Forgot password?</button>}</div>
+    </form><footer>{mode === 'in' ? <>First time here? <button type="button" className="text-btn" onClick={() => turn('new')}>Create your account</button></> : <button type="button" className="text-btn" onClick={() => turn('in')}><ArrowLeft size={17} aria-hidden="true" />Back to sign in</button>}</footer></section>
+    {import.meta.env.VITE_DEMO === '1' && <DemoPeople />}</main></div>;
 }
 type Demo = { password: string; people: (string | null)[][] };
 function DemoPeople() {
@@ -33,7 +47,7 @@ function DemoPeople() {
   // Loaded only in the local demo, so sample logins never reach the real site.
   useEffect(() => { if (import.meta.env.VITE_DEMO === '1') import('../demo-people.json').then((m) => set(m.default as Demo)); }, []);
   const show = ['meera', 'sameer', 'divya', 'priya', 'zoya', 'vivek', 'kabir'];
-  return <section className="demo" aria-label="Sample people"><h2>Try it as a sample person</h2><div>{show.map((id) => { const p = d?.people.find((x) => x[0] === id); return p && <button type="button" key={id} disabled={busy} onClick={() => act(() => signInWithEmailAndPassword(auth, `${id}@example.com`, d!.password))}><b>{p[1]}</b><span>{p[5]}</span></button>; })}</div></section>;
+  return <section className="demo" aria-label="Sample people"><h2>Try it as a sample person</h2><div>{show.map((id) => { const p = d?.people.find((x) => x[0] === id); return p && <button type="button" key={id} disabled={busy} onClick={() => act(() => signInWithEmailAndPassword(auth, `${id}@example.com`, d!.password))}><Avatar name={p[1]!} dept={p[3]} size="s" /><span><b>{p[1]}</b><span>{p[5]}</span></span></button>; })}</div></section>;
 }
 export function Verify() {
   const { user, recheck, leave } = useSession(); const { act, busy, say } = useAct();

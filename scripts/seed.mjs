@@ -3,10 +3,14 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 // The screen tests each use a private copy, named in SEED_PROJECT. Sign-ins are shared, so only the main one resets them.
-const MAIN = 'demo-aspire'; export const PROJECT = process.env.SEED_PROJECT ?? MAIN;
+const DB = Number(process.env.DB_PORT ?? 8080), AUTH = Number(process.env.AUTH_PORT ?? 9099); const MAIN = 'demo-aspire'; export const PROJECT = process.env.SEED_PROJECT ?? MAIN;
 const root = new URL('..', import.meta.url);
 const { people, password } = JSON.parse(readFileSync(new URL('src/demo-people.json', root)));
 export const DEPARTMENTS = [['hr', 'HR'], ['design', 'Design'], ['social', 'Social Media'], ['web', 'Website Development'], ['performance', 'Performance Marketing'], ['seo', 'SEO']];
+/** Made-up logos and page links. The other brands have none, so both cases can be seen. */
+const LOGOS = JSON.parse(readFileSync(new URL('scripts/sample-logos.json', root)));
+const HOMES = { Instagram: 'https://www.instagram.com/', Facebook: 'https://www.facebook.com/', YouTube: 'https://www.youtube.com/', LinkedIn: 'https://www.linkedin.com/', Google: 'https://www.google.com/maps' };
+export const pagesOf = (id, platforms) => LOGOS[id] ? { logo: LOGOS[id], links: { ...Object.fromEntries(platforms.filter((x) => HOMES[x]).map((x) => [x, HOMES[x]])), Website: `https://example.com/${id}` } } : { logo: '', links: {} };
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const at = (daysAgo, h = 0) => Timestamp.fromMillis(Date.now() - daysAgo * 864e5 - h * 36e5);
 /** A time in working hours, that many days ago. Never later than now. */
@@ -21,7 +25,7 @@ export async function seedPeople(db) {
 }
 
 const projects = [
-  { id: 'bloom', name: 'Bloom Cafe', by: 'meera', stage: 'active', due: 12, ago: 16, services: ['Social media marketing'], platforms: ['Instagram', 'Facebook', 'YouTube'], monthly: { stories: 12, reels: 8, posts: 12, designs: 4 }, makers: { stories: 'harsh', reels: 'zoya', posts: 'isha', designs: 'ananya' },
+  { id: 'bloom', name: 'Bloom Cafe', by: 'meera', stage: 'active', due: 12, ago: 16, services: ['Social media handling'], platforms: ['Instagram', 'Facebook', 'YouTube'], monthly: { stories: 12, reels: 8, posts: 12, designs: 4 }, makers: { stories: 'harsh', reels: 'zoya', posts: 'isha', designs: 'ananya' },
     brief: 'Launch campaign for a new cafe in Indiranagar. They want a warm, friendly look, a teaser week, and daily posts and reels for the opening fortnight.',
     people: { sameer: 'owner', harsh: 'employee', zoya: 'employee', isha: 'employee', ananya: 'helper' },
     tasks: [['Plan the teaser week', 'harsh', 'done', -6, { k: 'calendar' }], ['Write captions for launch posts', 'zoya', 'doing', 1, { k: 'captions', on: 'Instagram', p: 'high', details: 'Eight captions for the opening week. Friendly and short, with one question in each so people reply.', steps: [['Read the brand notes', 1], ['Write eight captions', 1], ['Add hashtags'], ['Send to Sameer for a check']], talk: [['sameer', 'Please keep every caption under 120 characters.', 1.2], ['zoya', 'Done for the first five. The rest will be ready tomorrow.', 0.2]] }], ['Design the opening-day carousel', 'ananya', 'doing', -1, { k: 'carousel', on: 'Instagram', p: 'urgent', steps: [['Pick the photos', 1], ['Design six slides'], ['Export for Instagram']] }], ['Schedule the first fortnight', 'harsh', 'todo', 6, { k: 'post', on: 'Facebook' }], ['Shoot the behind-the-counter reel', 'zoya', 'todo', 4, { k: 'reel', on: 'Instagram', steps: [['Agree a time with the cafe'], ['Shoot'], ['Share the clips']] }],
@@ -30,12 +34,12 @@ const projects = [
       ['Menu highlights post', 'isha', 'changes', 2, { k: 'post', on: 'Instagram', talk: [['isha', 'Ready for review.', 0.9, 'review'], ['sameer', 'Lovely photos. Please use the new logo, and make the text easier to read.', 0.4, 'changes']] }],
       ['Good morning story', 'harsh', 'done', 0, { k: 'story', on: 'Instagram', out: false }], ['Barista spotlight reel', 'isha', 'done', 0, { k: 'reel', on: 'Instagram', live: 'https://www.instagram.com/reel/sample' }], ['Teaser countdown post', 'isha', 'done', -2, { k: 'post', on: 'Facebook', out: false }]],
     updates: [['harsh', 'Teaser plan is approved by the client. Five posts, one a day.', 5], ['ananya', 'First three carousel slides are ready for feedback.', 0.3]] },
-  { id: 'northwind', name: 'Northwind Logistics', by: 'meera', stage: 'active', due: -3, ago: 48, services: ['Lead generation', 'SEO'], platforms: ['Google', 'LinkedIn', 'Website'], monthly: { designs: 4, campaigns: 2, seo: 6 }, makers: { designs: 'leena', campaigns: 'sara', seo: 'kabir' },
+  { id: 'northwind', name: 'Northwind Logistics', by: 'meera', stage: 'active', due: -3, ago: 48, services: ['Website development and management', 'Performance marketing', 'SEO'], platforms: ['Google', 'LinkedIn', 'Website'], monthly: { designs: 4, campaigns: 2, seo: 6, website: 4 }, makers: { designs: 'leena', campaigns: 'sara', seo: 'kabir', website: 'dev' },
     brief: 'Bring in shipment enquiries from small manufacturers. Needs a fast landing page with a short form, and ads on Google and LinkedIn that lead to it.',
     people: { nikhil: 'owner', dev: 'employee', sara: 'employee', leena: 'helper', kabir: 'helper' },
     tasks: [['Design the landing page', 'leena', 'done', -14, { k: 'landing', on: 'Website' }], ['Build the landing page', 'dev', 'done', -8, { k: 'landing', on: 'Website' }], ['Connect the enquiry form', 'sara', 'doing', -4, { k: 'leads', on: 'Website', p: 'urgent' }], ['Improve the service pages for search', 'kabir', 'todo', -2, { k: 'onpage', on: 'Google' }], ['Test the form on phones', 'dev', 'todo', 1, { k: 'landing', on: 'Website', p: 'high' }]],
     updates: [['dev', 'The landing page is built and on the test site.', 7], ['sara', 'The form works, but enquiry emails are going to spam. Looking into it.', 1]] },
-  { id: 'verve', name: 'Verve Fitness', by: 'meera', stage: 'active', due: 25, ago: 9, services: ['Performance marketing', 'Lead generation'], platforms: ['Instagram', 'Facebook'], monthly: { stories: 6, designs: 6, campaigns: 3 }, makers: { stories: 'neha', designs: 'rohan', campaigns: 'karan' },
+  { id: 'verve', name: 'Verve Fitness', by: 'meera', stage: 'active', due: 25, ago: 9, services: ['Performance marketing', 'Influencer marketing'], platforms: ['Instagram', 'Facebook'], monthly: { stories: 6, designs: 6, campaigns: 3, 'own:Influencer videos': 2 }, makers: { stories: 'neha', designs: 'rohan', campaigns: 'karan' },
     brief: 'Bring in trial sign-ups for three gym locations before the new year rush. The offer is a free trial week. Show which location each lead came from.',
     people: { priya: 'owner', karan: 'employee', neha: 'employee', rohan: 'employee' },
     tasks: [['Set up tracking for each location', 'neha', 'done', -2, { k: 'technical' }], ['Build the first three ad sets', 'karan', 'doing', 2, { k: 'campaign', on: 'Facebook' }], ['Prepare the weekly lead report', 'neha', 'todo', 5, { k: 'report' }], ['Trial week story', 'neha', 'doing', 0, { k: 'story', on: 'Instagram' }], ['New year offer ad', 'rohan', 'review', 3, { k: 'creative', on: 'Facebook', sent: 0.2, talk: [['rohan', 'Two versions, square and vertical.\nhttps://drive.google.com/sample-ad', 0.2, 'review']] }]],
@@ -44,20 +48,20 @@ const projects = [
     brief: 'Bring more people from Google to the recipe pages, and fix the problems found in last month\'s website check.',
     people: { kabir: 'owner', tara: 'employee' },
     tasks: [['Fix duplicate page titles', 'kabir', 'doing', 5, { k: 'onpage', on: 'Google' }], ['Write the healthy breakfast article', 'tara', 'todo', 9, { k: 'blog', on: 'Website', p: 'low' }]], updates: [] },
-  { id: 'aster', name: 'Aster Dental', by: 'meera', stage: 'completed', due: -10, ago: 70, services: ['Digital marketing'], platforms: ['Instagram'], monthly: { posts: 8, stories: 4 }, makers: null,
+  { id: 'aster', name: 'Aster Dental', by: 'meera', stage: 'completed', due: -10, ago: 70, services: ['Content creation'], platforms: ['Instagram'], monthly: { posts: 8, stories: 4 }, makers: null,
     brief: 'A new look for the Instagram page: post templates, story covers and a first set of posts for two clinics.',
     people: { divya: 'owner', ananya: 'employee', vivek: 'employee' },
     tasks: [['Design the post templates', 'ananya', 'done', -40, { k: 'design', on: 'Instagram' }], ['Make the clinic tour reel', 'vivek', 'done', -20, { k: 'reel', on: 'Instagram' }], ['Design the story covers', 'ananya', 'done', -13, { k: 'story', on: 'Instagram' }]], updates: [['ananya', 'Story covers are live on the page.', 13]] },
-  { id: 'lumen', name: 'Lumen Lighting', by: 'meera', stage: 'active', due: 30, ago: 2, services: ['Social media marketing'], platforms: ['YouTube', 'Instagram'], monthly: { reels: 8, designs: 4 }, makers: null,
+  { id: 'lumen', name: 'Lumen Lighting', by: 'meera', stage: 'active', due: 30, ago: 2, services: ['Content creation', 'Brand shoots'], platforms: ['YouTube', 'Instagram'], monthly: { reels: 8, designs: 4, shoots: 1 }, makers: null,
     brief: 'Eight short product videos for the new smart lamp range, for YouTube and as Instagram reels.', people: { divya: 'owner' }, tasks: [], updates: [] },
-  { id: 'saffron', name: 'Saffron Stays', by: 'meera', stage: 'active', due: 55, ago: 0.2, services: ['Digital marketing', 'SEO'], platforms: ['Instagram', 'Facebook', 'Google'], monthly: { stories: 8, reels: 4, posts: 8, campaigns: 2 }, makers: null,
+  { id: 'saffron', name: 'Saffron Stays', by: 'meera', stage: 'active', due: 55, ago: 0.2, services: ['Social media handling', 'Performance marketing'], platforms: ['Instagram', 'Facebook', 'Google'], monthly: { stories: 8, reels: 4, posts: 8, campaigns: 2 }, makers: null,
     brief: 'More direct bookings for four homestays in Coorg before the summer season, with guest reels, search traffic and a small ad campaign.', people: { sameer: 'owner', harsh: 'employee' }, tasks: [], updates: [] },
   { id: 'pixel', name: 'Pixel Prep Academy', by: 'meera', stage: 'active', due: 40, ago: 3, services: ['Performance marketing'], platforms: ['Facebook', 'YouTube'], monthly: { campaigns: 3, designs: 6 }, makers: { campaigns: 'karan', designs: 'rohan' },
     brief: 'Admissions campaign for the next batch, focused on parents of students in classes 9 to 12.', people: { priya: 'owner', karan: 'employee', rohan: 'employee' }, tasks: [], updates: [] },
 ];
 // Work already finished this month, spread over the days so far. A few are missed, as in real life.
 const THEMES = ['Behind the scenes', 'Meet the team', 'Customer favourite', 'Weekend offer', 'How it is made', 'Question of the week', 'Before and after', 'New arrival', 'Customer review', 'Quick tip', 'Festive greeting', 'What is on this week'];
-const MAKE = { stories: ['story', 'Instagram', 'story'], reels: ['reel', 'Instagram', 'reel'], posts: ['post', 'Instagram', 'post'], designs: ['creative', 'Facebook', 'design'], campaigns: ['campaign', 'Facebook', 'campaign'], seo: ['blog', 'Website', 'article'] };
+const MAKE = { stories: ['story', 'Instagram', 'story'], reels: ['reel', 'Instagram', 'reel'], posts: ['post', 'Instagram', 'post'], designs: ['creative', 'Facebook', 'design'], campaigns: ['campaign', 'Facebook', 'campaign'], seo: ['blog', 'Website', 'article'], website: ['webcare', 'Website', 'page update'] };
 const WORDS = { calendar: 'content plan', creative: 'ad design', leads: 'lead form', onpage: 'page fixes', blog: 'article', landing: 'landing page' };
 const today = new Date(), days = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
 for (const x of projects) for (const [o, who] of Object.entries(x.makers ?? {})) for (let i = 0; i < x.monthly[o]; i++) {
@@ -67,7 +71,7 @@ for (const x of projects) for (const [o, who] of Object.entries(x.makers ?? {}))
 // Two older brands that finished at the end of last month, so every dashboard has some history.
 const start = (n) => new Date(today.getFullYear(), today.getMonth() - n, 1, 12), since = (d) => Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12) - d) / 864e5), ended = today.getDate();
 const CREW = { sameer: 'calendar', harsh: 'story', zoya: 'reel', isha: 'post', divya: 'design', ananya: 'creative', vivek: 'video', leena: 'design', priya: 'report', karan: 'campaign', neha: 'leads', rohan: 'creative', kabir: 'onpage', tara: 'blog', nikhil: 'report', dev: 'landing', sara: 'landing' };
-const OLD = [['harbour', 'Harbour Books', 'sameer', 'Social posts, reels, ads and search work for a chain of six bookshops, up to the autumn book fair.'], ['orchid', 'Orchid Homes', 'priya', 'Enquiries for two new housing projects, with ads, landing pages and videos of the show flats.']].map(([id, name, owner, brief]) => ({ id, name, by: 'meera', stage: 'completed', due: -ended, ago: since(start(5)) + 3, services: ['Digital marketing'], platforms: ['Instagram', 'Facebook', 'Google', 'Website'], monthly: {}, makers: null, brief, owner, people: Object.fromEntries([[owner, 'owner'], ...Object.keys(CREW).filter((i) => P[i] && i !== owner).map((i) => [i, P[i].managerId === owner ? 'employee' : 'helper'])]), tasks: [], updates: [] }));
+const OLD = [['harbour', 'Harbour Books', 'sameer', 'Social posts, reels, ads and search work for a chain of six bookshops, up to the autumn book fair.'], ['orchid', 'Orchid Homes', 'priya', 'Enquiries for two new housing projects, with ads, landing pages and videos of the show flats.']].map(([id, name, owner, brief]) => ({ id, name, by: 'meera', stage: 'completed', due: -ended, ago: since(start(5)) + 3, services: ['Social media handling', 'Performance marketing', 'SEO'], platforms: ['Instagram', 'Facebook', 'Google', 'Website'], monthly: {}, makers: null, brief, owner, people: Object.fromEntries([[owner, 'owner'], ...Object.keys(CREW).filter((i) => P[i] && i !== owner).map((i) => [i, P[i].managerId === owner ? 'employee' : 'helper'])]), tasks: [], updates: [] }));
 Object.entries(CREW).filter(([i]) => P[i]).forEach(([who, k], w) => { for (let m = 5; m >= 1; m--) { const n = 5 + (w * 3 + m * 5) % 6; for (let i = 0; i < n; i++) {
   const d = start(m); d.setDate(2 + Math.floor(i * 24 / n) + (w % 3)); const x = OLD[(i + m + w) % 5 < 3 ? w % 2 : 1 - w % 2]; x.tasks.push([`${THEMES[(i * 5 + m + w) % THEMES.length]}, ${WORDS[k] ?? k}`, who, 'done', -since(d), { k, on: ['story', 'reel', 'post'].includes(k) ? 'Instagram' : '', late: (i * 7 + w + m) % 6 === 0 ? 1 + i % 3 : 0 }]); } } });
 projects.push(...OLD);
@@ -77,11 +81,12 @@ const requests = [
   ['verve', 'karan', 'zoya', 'helper', 'Can you record a short voiceover for the gym ad?', 'declined', 1, 'Busy with the Bloom launch until next week.'],
 ];
 export async function seed() {
-  const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { host: '127.0.0.1', port: 8080, ...(PROJECT === MAIN ? {} : { rules: readFileSync(new URL('firestore.rules', root), 'utf8') }) } });
+  const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { host: '127.0.0.1', port: DB, ...(PROJECT === MAIN ? {} : { rules: readFileSync(new URL('firestore.rules', root), 'utf8') }) } });
   await env.clearFirestore();
-  if (PROJECT === MAIN) await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
-  if (PROJECT === MAIN) for (const [id, p] of Object.entries(P)) {
-    const r = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts`, { method: 'POST',
+  const logins = PROJECT === MAIN || PROJECT === 'demo-tests'; // The test copies share the logins of demo-tests.
+  if (logins) await fetch(`http://127.0.0.1:${AUTH}/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  if (logins) for (const [id, p] of Object.entries(P)) {
+    const r = await fetch(`http://127.0.0.1:${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts`, { method: 'POST',
       headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: id, email: p.email, password, displayName: p.name, emailVerified: true }) });
     if (!r.ok) throw new Error(`Could not create sample login ${id}: ${await r.text()}`);
   }
@@ -92,7 +97,7 @@ export async function seed() {
     for (const x of projects) {
       const ids = Object.keys(x.people);
       await setDoc(doc(db, 'projects', x.id), {
-        name: x.name, brief: x.brief, briefLink: '', services: x.services, platforms: x.platforms, monthly: x.monthly, dueDate: day(x.due), stage: x.stage,
+        name: x.name, brief: x.brief, briefLink: '', services: x.services, platforms: x.platforms, ...pagesOf(x.id, x.platforms), monthly: x.monthly, stage: x.stage,
         addedBy: x.by, addedByName: P[x.by].name,
         ownerIds: ids.filter((i) => x.people[i] === 'owner'), memberIds: ids,
         members: Object.fromEntries(ids.map((i) => [i, { name: P[i].name, departmentId: P[i].departmentId, kind: x.people[i], joinedAt: at(x.ago - 1) }])),
@@ -104,7 +109,7 @@ export async function seed() {
       for (const i of ids) {
         // Management gives the manager, the manager adds their own people, and others are asked.
         const from = i === owner ? 'meera' : owner, given = i === owner || P[i].managerId === owner;
-        await setDoc(doc(db, 'projects', x.id, 'requests', i), { projectId: x.id, projectName: x.name, dueDate: day(x.due), fromId: from, fromName: P[from].name, fromManagerId: P[from].managerId, toId: i, toName: P[i].name, toManagerId: P[i].managerId, toDepartmentId: P[i].departmentId, kind: x.people[i] === 'owner' ? 'own' : x.people[i], message: '', status: given ? 'assigned' : 'accepted', declineReason: '', seen: x.id !== 'lumen', createdAt: at(x.ago - 0.6), respondedAt: at(x.ago - 1) });
+        await setDoc(doc(db, 'projects', x.id, 'requests', i), { projectId: x.id, projectName: x.name, fromId: from, fromName: P[from].name, fromManagerId: P[from].managerId, toId: i, toName: P[i].name, toManagerId: P[i].managerId, toDepartmentId: P[i].departmentId, kind: x.people[i] === 'owner' ? 'own' : x.people[i], message: '', status: given ? 'assigned' : 'accepted', declineReason: '', seen: x.id !== 'lumen', createdAt: at(x.ago - 0.6), respondedAt: at(x.ago - 1) });
         if (i !== owner) await log(x.id, x.name, given ? owner : i, given ? `put ${P[i].name} on the team` : 'joined the brand', Math.max(0, x.ago - 1));
       }
       await Promise.all(x.tasks.map(async ([title, a, status, d, more = {}], i) => {
@@ -139,7 +144,7 @@ export async function seed() {
     await report('bloom', 0, 'sameer', 'The teaser posts did well, and the page grew every week. Reels brought in most of the new followers.', 'Opening week posts every day, two reels with the baristas, and a story each morning.', { 'Instagram: Followers': 2415, 'Instagram: People reached': 31800, 'Instagram: Likes and comments': 2960, 'Facebook: Followers': 1012, 'YouTube: Views': 4300 });
     for (const [pid, from, to, kind, message, status, when, reason] of requests) {
       const x = projects.find((q) => q.id === pid);
-      await setDoc(doc(db, 'projects', pid, 'requests', to), { projectId: pid, projectName: x.name, dueDate: day(x.due), fromId: from, fromName: P[from].name, fromManagerId: P[from].managerId, toId: to, toName: P[to].name, toManagerId: P[to].managerId, toDepartmentId: P[to].departmentId, kind, message, status, declineReason: reason ?? '', seen: false, createdAt: at(when), respondedAt: status === 'pending' ? null : at(when / 2) });
+      await setDoc(doc(db, 'projects', pid, 'requests', to), { projectId: pid, projectName: x.name, fromId: from, fromName: P[from].name, fromManagerId: P[from].managerId, toId: to, toName: P[to].name, toManagerId: P[to].managerId, toDepartmentId: P[to].departmentId, kind, message, status, declineReason: reason ?? '', seen: false, createdAt: at(when), respondedAt: status === 'pending' ? null : at(when / 2) });
       await log(pid, x.name, from, `asked ${P[to].name} to join`, when);
     }
   });

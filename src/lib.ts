@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Person, Priority, Project, Stage, Status, Step, Task } from './types';
-import { CHECKED, OUTPUTS, POSTS, type Output } from './work';
+import { needsCheck, outputsIn, POSTS, type Output } from './work';
 /** The name shown in the app. Change it here only. */
 export const BRAND = 'Aspire';
 export const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -31,8 +31,6 @@ export function ago(t: Timestamp | null | undefined) {
   return t.toDate().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 export const stageText: Record<Stage, string> = { active: 'On track', completed: 'Completed' };
-/** When a brand's current plan ends. */
-export const planText = (s: string) => { const n = daysUntil(s); return n < 0 ? `Plan ended ${dayText(s)}` : n === 0 ? 'Plan ends today' : `Plan ends ${dayText(s)}`; };
 /** The taskboard, in order. */
 export const STATUSES: Status[] = ['todo', 'doing', 'changes', 'review', 'done'];
 export const statusText: Record<Status, string> = { todo: 'To do', doing: 'In progress', changes: 'In changes', review: 'Under review', done: 'Completed' };
@@ -52,7 +50,7 @@ export function taskRights(p: Project | undefined, me: Person, t: Task) {
   return { edit, move: edit || (live && on && mine), talk: live && (on || boss), check, post: live && (boss || (on && (mine || p!.members[me.id]?.kind !== 'helper'))) };
 }
 /** Creative work for a brand goes to its manager first. `check` says whether this person is the one who approves. */
-export const mustSend = (t: Task, check: boolean) => !!t.projectId && !check && CHECKED.includes(t.kind);
+export const mustSend = (t: Task, check: boolean) => !!t.projectId && !check && needsCheck(t.kind);
 /** The stages this person can move a task to. */
 export const canGo = (t: Task, check: boolean) => STATUSES.filter((s) => s === t.status || (s === 'changes' ? check : s !== 'done' || !mustSend(t, check)));
 export const isPost = (kind: string) => POSTS.includes(kind);
@@ -81,16 +79,15 @@ export interface Made { o: Output; want: number; planned: number; done: number }
 /** Counts by due date, from the brand's own list, so no extra reading is needed. */
 export function monthOf(p: Project, m = thisMonth()): Made[] {
   const all = Object.values(p.tasks).filter((t) => t.d.startsWith(m));
-  return OUTPUTS.map((o) => { const l = all.filter((t) => o.kinds.includes(t.k)); return { o, want: p.monthly?.[o.id] ?? 0, planned: l.length, done: l.filter((t) => t.s === 'done').length }; });
+  return outputsIn([...Object.keys(p.monthly ?? {}), ...all.map((t) => t.k)]).map((o) => { const l = all.filter((t) => o.kinds.includes(t.k)); return { o, want: p.monthly?.[o.id] ?? 0, planned: l.length, done: l.filter((t) => t.s === 'done').length }; });
 }
 /** Several brands or outputs added together. Extra work on one never hides what is missing on another. */
 export function sumMade(list: Made[]) {
   return list.reduce((n, x) => { const size = Math.max(x.want, x.planned); return { size: n.size + size, planned: n.planned + x.planned, done: n.done + x.done, left: n.left + size - x.planned }; }, { size: 0, planned: 0, done: 0, left: 0 });
 }
-export type Health = 'late' | 'risk' | 'ok' | 'idle';
+export type Health = 'risk' | 'ok' | 'idle';
 export function health(p: Project): Health {
   if (p.stage === 'completed') return 'idle';
-  if (p.dueDate < today()) return 'late';
   return trouble(p) ? 'risk' : 'ok';
 }
 const lastDay = (m: string) => iso(new Date(+m.slice(0, 4), +m.slice(5), 0, 12));
@@ -106,7 +103,7 @@ export function trouble(p: Project) {
 /** The month a manager should plan next, or empty. In the last week of a month, that is the next one. */
 export function toPlan(p: Project) {
   const m = daysUntil(lastDay(thisMonth())) > 6 ? thisMonth() : addMonths(thisMonth(), 1), x = sumMade(monthOf(p, m));
-  return p.dueDate >= `${m}-01` && x.left && !x.planned ? m : '';
+  return x.left && !x.planned ? m : '';
 }
 export const names = (list: string[]) => list.length < 3 ? list.join(' and ') : `${list[0]} and ${list.length - 1} others`;
 export const ownerNames = (p: Project) => names(p.ownerIds.map((i) => p.members[i]?.name ?? 'Unknown'));

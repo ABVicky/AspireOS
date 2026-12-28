@@ -4,20 +4,22 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { assign, cancelRequest, postUpdate, removeMember, sendRequest, setCompleted } from '../data';
 import { db } from '../firebase';
-import { ago, canOwn, errorText, health, iso, kindText, monthName, monthOf, ownerNames, planText, progress, sumMade, taskRights, thisMonth, today, toFinish, toPlan } from '../lib';
+import { ago, canOwn, errorText, health, iso, kindText, monthName, monthOf, ownerNames, progress, sumMade, taskRights, thisMonth, today, toFinish, toPlan, names } from '../lib';
 import { celebrate, Glide, Slide } from '../motion';
 import { useProjects, withCurrentNames } from '../queries';
 import { useAct, useLive, useSession } from '../state';
 import type { Activity, ClientInfo, JoinRequest, Person, Project, Task, Update } from '../types';
-import { BrandMark, PlatformMark, PlatformMarks, part, Avatar, Btn, Confirm, Dialog, Empty, Field, Skeleton, Panel, PeoplePicker, Problem, ProjectCards, Progress, StageTag, PageTitle } from '../ui';
+import { BrandMark, part, Avatar, Btn, Confirm, Dialog, Empty, Field, Skeleton, Panel, PeoplePicker, Problem, ProjectCards, Progress, StageTag, PageTitle } from '../ui';
 import { MeetingsTab } from './Meetings';
 import { MonthPanel } from './Month';
 import { PlanDialog } from './Plan';
 import { ReportTab } from './Report';
+import { DeliverablesDialog } from './Deliverables';
+import { PageLinks, PagesDialog } from './BrandPages';
 import { TaskBoard, TaskNext, TaskDialog, TaskLink, TaskRow } from './Tasks';
 import { Calendar } from './Workspace';
 
-const FILTERS: [string, string, (p: Project) => boolean][] = [['open', 'Active', (p) => p.stage === 'active'], ['trouble', 'Need attention', (p) => ['late', 'risk'].includes(health(p))], ['done', 'Completed', (p) => p.stage === 'completed']];
+const FILTERS: [string, string, (p: Project) => boolean][] = [['open', 'Active', (p) => p.stage === 'active'], ['trouble', 'Need attention', (p) => health(p) === 'risk'], ['done', 'Completed', (p) => p.stage === 'completed']];
 export function ProjectsPage() {
   const { me } = useSession(); const { list, loading, error } = useProjects(); const [sp, setSp] = useSearchParams(); const [q, setQ] = useState(''); const [view, setView] = useState(() => localStorage.getItem('view') === 'board' ? 'board' : 'cards'); const show = (v: string) => { setView(v); localStorage.setItem('view', v); };
   const f = FILTERS.find((x) => x[0] === sp.get('show')) ?? FILTERS[0]; const s = q.trim().toLowerCase();
@@ -52,7 +54,7 @@ function ProjectView({ p }: { p: Project }) {
   const seesClient = boss || owner;
   const [client, setClient] = useState<ClientInfo | null>(null);
   useEffect(() => { if (seesClient) return onSnapshot(doc(db, 'projects', p.id, 'private', 'client'), (s) => setClient((s.data() as ClientInfo) ?? null), (e) => console.error(errorText(e))); }, [p.id, seesClient]);
-  const [open, setOpen] = useState<'task' | 'plan' | 'ask' | 'own' | 'team' | 'done' | null>(null); const [month, setMonth] = useState(''); const plan = (m = '') => { setMonth(m); setOpen('plan'); }; const [view, setView] = useState(() => localStorage.getItem('brand:view') === 'calendar' ? 'calendar' : 'board'); const show = (v: string) => { setView(v); localStorage.setItem('brand:view', v); }; const [edit, setEdit] = useState<Task | null>(null); const [remove, setRemove] = useState<string | null>(null);
+  const [open, setOpen] = useState<'amounts' | 'pages' | 'task' | 'plan' | 'ask' | 'own' | 'team' | 'done' | null>(null); const [month, setMonth] = useState(''); const plan = (m = '') => { setMonth(m); setOpen('plan'); }; const [view, setView] = useState(() => localStorage.getItem('brand:view') === 'calendar' ? 'calendar' : 'board'); const show = (v: string) => { setView(v); localStorage.setItem('brand:view', v); }; const [edit, setEdit] = useState<Task | null>(null); const [remove, setRemove] = useState<string | null>(null);
   const [sp, setSp] = useSearchParams(); const tab = inside ? TABS.find(([k]) => k === sp.get('tab'))?.[0] ?? 'work' : 'work', pick = (k: string) => setSp((s) => { const n = new URLSearchParams(s); if (k === 'work') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true });
   const pending = reqs.data.filter((r) => r.status === 'pending');
   const mineToAdd = owner ? people.filter((x) => x.active && x.managerId === me.id && !p.memberIds.includes(x.id)) : [];
@@ -72,7 +74,6 @@ function ProjectView({ p }: { p: Project }) {
   const asker = reqs.data.find((r) => r.id === me.id)?.fromName;
   // One clear thing to do next, for the person looking.
   const next: { text: string; more?: string; button?: ReactNode } | null = !live || tasks.loading ? null
-    : boss && health(p) === 'late' ? { text: planText(p.dueDate), more: 'Set a new end date if the brand carries on, or mark it complete.', button: <Link className="btn main" to={`/projects/${p.id}/edit`}>Change the date</Link> }
     : !member ? null
     : owner && p.memberIds.length === 1 && mineToAdd.length ? { text: 'Choose your team', more: 'They get the brand straight away.', button: <Btn look="main" onClick={() => setOpen('team')}><UserPlus size={18} aria-hidden="true" />Choose your team</Btn> }
     : reviews.length ? { text: reviews.length === 1 ? `Review: ${reviews[0].title}` : `${reviews.length} pieces of work need your review`, more: `${reviews.length === 1 ? '' : `Start with "${reviews[0].title}". `}Approve it, or ask for changes.`, button: <TaskLink t={reviews[0]} look="btn main"><Eye size={18} aria-hidden="true" />Review</TaskLink> }
@@ -86,19 +87,19 @@ function ProjectView({ p }: { p: Project }) {
     : { text: 'You have no open tasks here', more: left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} with other people.` : undefined };
   const lastOwner = !!remove && p.ownerIds.length === 1 && p.ownerIds[0] === remove;
   const theirOpen = remove ? Object.values(p.tasks).filter((t) => t.a === remove && t.s !== 'done').length : 0;
-  return <><header className="page project"><div className="p-head"><BrandMark name={p.name} v={part(p)} size="l" /><div><PageTitle>{p.name}</PageTitle><p className="brand-line">{p.services.join(', ')}</p><p className="meta"><StageTag p={p} />{live && health(p) !== 'late' && <span className="soft">{planText(p.dueDate)}</span>}<PlatformMarks list={p.platforms} /><span className="soft">Managed by {ownerNames(p)}</span></p></div></div>
+  return <><header className="page project"><div className="p-head"><BrandMark id={p.id} name={p.name} v={part(p)} size="l" /><div><PageTitle>{p.name}</PageTitle><p className="brand-line">{p.services.join(', ')}</p><p className="meta"><StageTag p={p} /><span className="soft">Managed by {ownerNames(p)}</span></p><PageLinks p={p} onEdit={(owner || boss) && live ? () => setOpen('pages') : undefined} /></div></div>
     <div className="btns">{boss && live && <Link className="btn plain" to={`/projects/${p.id}/edit`}>Edit brand</Link>}
       {(owner || boss) && live && <Btn disabled={reqs.loading} onClick={() => setOpen('done')}>Mark complete</Btn>}{(owner || boss) && p.stage === 'completed' && <Btn disabled={busy} onClick={() => act(() => setCompleted(db, me, p, false), 'Brand reopened')}>Reopen</Btn>}</div></header>
-    {inside && <Slide className="tabs person-tabs" role="group" aria-label="Show">{TABS.map(([k, t, I]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => pick(k)}><I size={18} aria-hidden="true" />{t}</button>)}</Slide>}
+    {inside && <Slide swap className="tabs person-tabs" role="group" aria-label="Show">{TABS.map(([k, t, I]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => pick(k)}><I size={18} aria-hidden="true" />{t}</button>)}</Slide>}
     {tab === 'meetings' ? <MeetingsTab p={p} tasks={tasks.data} canWrite={(team || boss) && live} /> : tab === 'report' ? <ReportTab p={p} tasks={tasks.data} loading={tasks.loading} canWrite={team || boss} /> : <>
     {next && <section className="nextstep" aria-label="Next step"><Lightbulb size={24} aria-hidden="true" /><div className="lead"><b>{next.text}</b>{next.more && <span className="soft">{next.more}</span>}</div>{next.button}</section>}
-    <MonthPanel p={p} boss={boss && live} onPlan={(team || boss) && live ? plan : undefined} />
+    <MonthPanel p={p} onChange={(owner || boss) && live ? () => setOpen('amounts') : undefined} onPlan={(team || boss) && live ? plan : undefined} />
     {inside && <section className="work" aria-label="Tasks"><header><h2>Tasks</h2>{current.length > 0 && <Progress total={current.length} done={finished} />}<Slide className="tabs views" role="group" aria-label="Show tasks as"><button type="button" aria-pressed={view === 'board'} onClick={() => show('board')}><Columns3 size={18} aria-hidden="true" />Board</button><button type="button" aria-pressed={view === 'calendar'} onClick={() => show('calendar')}><CalendarDays size={18} aria-hidden="true" />Calendar</button></Slide>{inside && live && <Btn look="main" onClick={() => setOpen('task')}><Plus size={18} aria-hidden="true" />Add task</Btn>}</header>
       {tasks.error ? <Problem>{tasks.error}</Problem> : tasks.loading ? <Skeleton /> : view === 'calendar' ? <Calendar tasks={tasks.data} many canEdit={(t) => taskRights(p, me, t).edit} row={(t) => <TaskRow key={t.id} t={t} canStatus={taskRights(p, me, t).move} who />} />
         : <TaskBoard tasks={current} canMove={(t) => taskRights(p, me, t).move} canEdit={(t) => taskRights(p, me, t).edit} onEdit={setEdit} />}</section>}
     <div className="cols"><div>
       {inside && <><Panel title="Updates">{member && live && <UpdateForm p={p} />}{updates.error ? <Problem>{updates.error}</Problem> : updates.data.length ? <Glide as="ul" className="updates">{updates.data.map((u) => <li key={u.id} data-glide={u.id}><Avatar id={u.authorId} name={u.authorName} dept={find(u.authorId)?.departmentId} /><div><p><b>{u.authorName}</b> <span className="soft">{ago(u.createdAt)}</span></p><p className="words">{u.text}</p>{u.link && <a href={u.link} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open link</a>}</div></li>)}</Glide> : <Empty>No updates yet.</Empty>}</Panel></>}
-      <Panel title="Brief"><div className="prose"><p className="words">{p.brief}</p>{p.briefLink && <p><a href={p.briefLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open client files</a></p>}{(p.services.length > 0 || p.platforms?.length > 0) && <dl className="facts flat-facts">{p.services.length > 0 && <div><dt>Services</dt><dd>{p.services.join(', ')}</dd></div>}{p.platforms?.length > 0 && <div><dt>Platforms</dt><dd className="places">{p.platforms.map((x) => <span key={x} className="work-tag"><PlatformMark name={x} />{x}</span>)}</dd></div>}</dl>}</div></Panel>
+      <Panel title="Brief"><div className="prose"><p className="words">{p.brief}</p>{p.briefLink && <p><a href={p.briefLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open client files</a></p>}{p.services.length > 0 && <dl className="facts flat-facts">{p.services.length > 0 && <div><dt>Services</dt><dd>{p.services.join(', ')}</dd></div>}</dl>}</div></Panel>
     </div><div>
       <Panel title="People" side={team && live ? <div className="btns">{mineToAdd.length > 0 && <Btn small onClick={() => setOpen('team')}><UserPlus size={16} aria-hidden="true" />Add my people</Btn>}<Btn small look={mineToAdd.length ? 'quiet' : 'plain'} onClick={() => setOpen('ask')}>Ask someone</Btn></div> : boss && live ? <Btn small onClick={() => setOpen('own')}><UserPlus size={16} aria-hidden="true" />Add a manager</Btn> : undefined}>
         {p.memberIds.length ? <ul className="crew">{[...p.memberIds].sort((a, b) => 'oeh'.indexOf(p.members[a].kind[0]) - 'oeh'.indexOf(p.members[b].kind[0])).map((i) => { const m = p.members[i]; return <li key={i}><Avatar id={i} name={m.name} dept={m.departmentId} size="s" /><span className="lead">{boss || i === me.id || find(i)?.managerId === me.id ? <Link to={`/people/${i}`}>{m.name}</Link> : <span>{m.name}</span>}<span className="soft">{deptName(m.departmentId)}</span></span><span className="soft">{kindText[m.kind]}</span>{(boss || (owner && m.kind !== 'owner')) && p.stage !== 'completed' && <Btn small look="quiet" aria-label={`Remove ${m.name}`} onClick={() => setRemove(i)}>Remove</Btn>}</li>; })}</ul> : <Empty>Nobody has joined yet.</Empty>}
@@ -106,7 +107,7 @@ function ProjectView({ p }: { p: Project }) {
       {seesClient && client && <Panel title="Client contact"><dl className="facts">{([['Contact', client.contactName], ['Phone', client.phone], ['Email', client.email]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p className="hint pad">Only management and the brand's manager see this.</p></Panel>}
       {inside && <Panel title="History">{log.error ? <Problem>{log.error}</Problem> : <ul className="log">{log.data.map((a) => <li key={a.id}><b>{a.actorName}</b> {a.text} <span className="soft">{ago(a.createdAt)}</span></li>)}</ul>}</Panel>}
     </div></div></>}
-    {open === 'plan' && <PlanDialog p={p} month={month} onClose={() => setOpen(null)} />}
+    {open === 'amounts' && <DeliverablesDialog p={p} onClose={() => setOpen(null)} />}{open === 'pages' && <PagesDialog p={p} onClose={() => setOpen(null)} />}{open === 'plan' && <PlanDialog p={p} month={month} onClose={() => setOpen(null)} />}
     {open === 'task' && <TaskDialog p={p} onClose={() => setOpen(null)} />}{edit && <TaskDialog p={p} task={edit} onClose={() => setEdit(null)} />}
     {open === 'ask' && <AskDialog p={p} pending={pending} onClose={() => setOpen(null)} />}{open === 'own' && <ManagerDialog p={p} onClose={() => setOpen(null)} />}{open === 'team' && <TeamDialog p={p} list={mineToAdd} onClose={() => setOpen(null)} />}
     {open === 'done' && left > 0 && <Confirm title="Some tasks are still open" text={`${left} ${left === 1 ? 'task is' : 'tasks are'} not finished. ${owner ? 'Finish or delete them first, then mark the brand complete.' : 'The brand\'s manager needs to finish or delete them first.'}`} action="Got it" only onClose={() => setOpen(null)} onYes={() => setOpen(null)} />}
@@ -119,7 +120,7 @@ function UpdateForm({ p }: { p: Project }) {
   const { me } = useSession(); const { act, busy } = useAct(); const [text, setText] = useState(''); const [link, setLink] = useState(''); const [tried, setTried] = useState(false);
   const badLink = link.trim() && !/^https:\/\/.+/.test(link.trim()) ? 'Paste a full link that starts with https://' : '';
   const send = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (text.trim().length < 2 || badLink) return; if ((await act(() => postUpdate(db, me, p, text.trim(), link.trim()), 'Update posted')).ok) { setText(''); setLink(''); setTried(false); } };
-  return <form className="post" onSubmit={send} noValidate><Field label="What did you do?" error={tried && text.trim().length < 2 ? 'Write a few words first.' : ''}>{(a) => <textarea {...a} rows={2} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />}</Field>
+  return <form className="post" onSubmit={send} noValidate><Field must label="What did you do?" error={tried && text.trim().length < 2 ? 'Write a few words first.' : ''}>{(a) => <textarea {...a} rows={2} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />}</Field>
     <div className="post-end"><Field label="Link to the file" optional error={tried ? badLink : ''}>{(a) => <input {...a} type="url" maxLength={500} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />}</Field><Btn type="submit" look="main" disabled={busy}>Post update</Btn></div></form>;
 }
 function AskDialog({ p, pending, onClose }: { p: Project; pending: JoinRequest[]; onClose: () => void }) {
@@ -135,11 +136,11 @@ function AskDialog({ p, pending, onClose }: { p: Project; pending: JoinRequest[]
     <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !who}>{who ? `Ask ${who.name.split(' ')[0]}` : 'Send request'}</Btn></footer></form></Dialog>;
 }
 function ManagerDialog({ p, onClose }: { p: Project; onClose: () => void }) {
-  const { me, people } = useSession(); const { act, busy } = useAct(); const { list: all } = useProjects(); const [to, setTo] = useState('');
-  const list = people.filter((x) => canOwn(x, people) && !p.ownerIds.includes(x.id)).sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager')), who = list.find((x) => x.id === to);
+  const { me, people } = useSession(); const { act, busy } = useAct(); const { list: all } = useProjects(); const [to, setTo] = useState<string[]>([]);
+  const list = people.filter((x) => canOwn(x, people) && !p.ownerIds.includes(x.id)).sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager')), who = list.filter((x) => to.includes(x.id)), one = who.length === 1 ? who[0] : null;
   const note = (x: { id: string }) => { const n = all.filter((y) => y.stage === 'active' && y.ownerIds.includes(x.id)).length; return n ? `${n} ${n === 1 ? 'brand' : 'brands'} now` : 'No brands now'; };
-  return <Dialog title="Add a manager" onClose={onClose} wide><form onSubmit={async (e) => { e.preventDefault(); if (who && (await act(() => assign(db, me, p, who, true), `${who.name} now manages ${p.name}`)).ok) onClose(); }}><div className="body"><PeoplePicker people={list} value={to} onChange={setTo} note={note} /></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !who}>{who ? `Add ${who.name.split(' ')[0]}` : 'Add manager'}</Btn></footer></form></Dialog>;
+  return <Dialog title="Add managers" onClose={onClose} wide><form onSubmit={async (e) => { e.preventDefault(); if (who.length && (await act(async () => { for (const x of who) await assign(db, me, p, x, true); }, `${names(who.map((x) => x.name))} now ${one ? 'manages' : 'manage'} ${p.name}`)).ok) onClose(); }}><div className="body"><PeoplePicker people={list} value={to} onChange={(x) => setTo((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]))} note={note} /></div>
+    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !who.length}>{one ? `Add ${one.name.split(' ')[0]}` : who.length ? `Add ${who.length} managers` : 'Add manager'}</Btn></footer></form></Dialog>;
 }
 /** A manager puts several of their own people on the brand at once. */
 function TeamDialog({ p, list, onClose }: { p: Project; list: Person[]; onClose: () => void }) {
@@ -147,6 +148,6 @@ function TeamDialog({ p, list, onClose }: { p: Project; list: Person[]; onClose:
   const chosen = list.filter((x) => on.includes(x.id));
   // One at a time: the rules check each person against the brand's list.
   const save = async (e: FormEvent) => { e.preventDefault(); if (chosen.length && (await act(async () => { for (const x of chosen) await assign(db, me, p, x, false); }, chosen.length === 1 ? `${chosen[0].name} is on the team` : `${chosen.length} people are on the team`)).ok) onClose(); };
-  return <Dialog title="Choose your team" onClose={onClose}><form onSubmit={save}><div className="body"><p className="soft">They get the brand straight away. To bring in someone from another team, use "Ask someone".</p><fieldset className="picker"><legend className="sr">Your people</legend><div className="options">{first.map((x) => <label key={x.id} className={on.includes(x.id) ? 'on' : ''}><input type="checkbox" checked={on.includes(x.id)} disabled={busy} onChange={() => setOn(on.includes(x.id) ? on.filter((y) => y !== x.id) : [...on, x.id])} /><Avatar id={x.id} name={x.name} dept={x.departmentId} size="s" /><span className="lead"><b>{x.name}</b><span className="soft">{x.jobTitle}</span></span></label>)}</div></fieldset></div>
+  return <Dialog title="Choose your team" onClose={onClose}><form onSubmit={save}><div className="body"><p className="soft">They get the brand straight away. To bring in someone from another team, use "Ask someone".</p><fieldset className="picker"><legend className="label must">Your people</legend><div className="options">{first.map((x) => <label key={x.id} className={on.includes(x.id) ? 'on' : ''}><input type="checkbox" checked={on.includes(x.id)} disabled={busy} onChange={() => setOn(on.includes(x.id) ? on.filter((y) => y !== x.id) : [...on, x.id])} /><Avatar id={x.id} name={x.name} dept={x.departmentId} size="s" /><span className="lead"><b>{x.name}</b><span className="soft">{x.jobTitle}</span></span></label>)}</div></fieldset></div>
     <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !chosen.length}>{chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? 'person' : 'people'}` : 'Add to team'}</Btn></footer></form></Dialog>;
 }

@@ -1,8 +1,10 @@
-import { CalendarX, CircleCheckBig, CircleDashed, CirclePlay, Clapperboard, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
+import { CalendarDays, Package, Camera, CircleCheckBig, CircleDashed, CirclePlay, Clapperboard, Globe, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Glide } from './motion';
-import { BRAND, dueText, daysUntil, health, monthName, monthOf, ownerNames, planText, progress, roleText, stageText, sumMade, thisMonth, trouble } from './lib';
+import { BRAND, dueText, daysUntil, health, monthName, monthOf, ownerNames, progress, roleText, stageText, sumMade, thisMonth, trouble } from './lib';
+import { Brands } from './queries';
+import { isOwn } from './work';
 import { useProblems, useSession } from './state';
 import type { Person, Project } from './types';
 
@@ -13,17 +15,18 @@ export function Avatar({ id, name, dept, size = 'm' }: { id?: string; name: stri
   const w = name.split(/\s+/); const t = (w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '');
   return <span className={`avatar ${size} hue-${HUES[dept ?? ''] ?? 'z'}`} aria-hidden="true">{t.toUpperCase()}</span>;
 }
-/** A brand's own mark. With `v`, a line around it shows how much of the work is done. */
-export function BrandMark({ name, v, size = 'm' }: { name: string; v?: number; size?: 's' | 'm' | 'l' }) {
+/** A brand's own mark: its logo, or its first letters. Finds the logo by `id`, or by name. With `v`, a line around it shows how much of the work is done. */
+export function BrandMark({ name, id, logo, v, size = 'm' }: { name: string; id?: string | null; logo?: string; v?: number; size?: 's' | 'm' | 'l' }) {
+  const list = useContext(Brands), pic = logo ?? list.find((p) => id ? p.id === id : p.name === name)?.logo;
   const w = name.trim().split(/\s+/); const hue = [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % 8;
-  return <span className={`mark ${size} mark-${hue}${v === undefined ? '' : ' ringed'}`} aria-hidden="true"><b>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase()}</b>
+  return <span className={`mark ${size} ${pic ? 'pic' : `mark-${hue}`}${v === undefined ? '' : ' ringed'}`} aria-hidden="true">{pic ? <img src={pic} alt="" draggable={false} /> : <b>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase()}</b>}
     {v !== undefined && <svg viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="20" pathLength="100" /><rect className="run" x="2" y="2" width="60" height="60" rx="20" pathLength="100" style={{ strokeDashoffset: 100 - v * 100, opacity: v ? 1 : 0 }} /></svg>}</span>;
 }
 /** How much of this month's work is done, from 0 to 1. */
 export const part = (p: Project) => { const x = sumMade(monthOf(p)), { total, done } = progress(p); return x.size ? x.done / x.size : total ? done / total : 0; };
-const OUT_ICON: Record<string, LucideIcon> = { stories: CircleDashed, reels: Clapperboard, posts: Image, designs: Palette, campaigns: Megaphone, seo: SearchCheck };
+const OUT_ICON: Record<string, LucideIcon> = { stories: CircleDashed, reels: Clapperboard, posts: Image, designs: Palette, campaigns: Megaphone, seo: SearchCheck, website: Globe, shoots: Camera };
 /** The sign for something a brand gets every month. Always beside its name. */
-export function OutputMark({ id }: { id: string }) { const I = OUT_ICON[id]; return I ? <I size={18} strokeWidth={2.1} aria-hidden="true" /> : null; }
+export function OutputMark({ id }: { id: string }) { const I = isOwn(id) || id === 'other' ? Package : OUT_ICON[id]; return I ? <I size={18} strokeWidth={2.1} aria-hidden="true" /> : null; }
 /** Done, then planned, then what still has to be planned. The words beside it say the same. */
 export const TwoBar = ({ size, planned, done }: { size: number; planned: number; done: number }) => <span className="two" aria-hidden="true"><i className="k-plan" style={{ '--v': size ? planned / size : 0 } as CSSProperties} /><i className="k-done" style={{ '--v': size ? done / size : 0 } as CSSProperties} /></span>;
 const GLYPH: Record<string, [string, ReactNode]> = {
@@ -40,10 +43,18 @@ export const PlatformMarks = ({ list = [] }: { list?: string[] }) => list.length
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'plain' | 'quiet' | 'danger' | 'danger-line' | 'live' | 'good'; small?: boolean };
 export const Btn = ({ look = 'plain', small, className = '', type = 'button', ...p }: BtnProps) => <button type={type} className={`btn ${look}${small ? ' small' : ''} ${className}`} {...p} />;
 
-export function Field({ label, hint, error, optional, children }: { label: string; hint?: string; error?: string; optional?: boolean; children: (p: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }) => ReactNode }) {
+/** A titled part of a long form. */
+export function Box({ title, must, invalid, children }: { title: string; must?: boolean; invalid?: boolean; children: ReactNode }) {
+  const id = useId();
+  return <div className="box" role="group" aria-labelledby={id} aria-invalid={invalid || undefined} tabIndex={invalid ? -1 : undefined}><h2 id={id} className={must ? 'must' : undefined}>{title}{must && <span className="sr"> (mandatory)</span>}</h2>{children}</div>;
+}
+/** Explains the asterisk. Goes at the top of a form that has mandatory fields. */
+export const MustNote = () => <p className="hint must-note">Fields marked <b>*</b> must be filled in.</p>;
+/** A label with its input. `must` marks a mandatory field with an asterisk. */
+export function Field({ label, icon, hint, error, optional, must, children }: { label: string; icon?: ReactNode; hint?: string; error?: string; optional?: boolean; must?: boolean; children: (p: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean; 'aria-required'?: boolean }) => ReactNode }) {
   const id = useId(); const note = error || hint;
-  return <div className="field"><label htmlFor={id}>{label}{optional && <span className="soft"> (optional)</span>}</label>
-    {children({ id, 'aria-describedby': note ? `${id}n` : undefined, 'aria-invalid': error ? true : undefined })}
+  return <div className="field"><label htmlFor={id} className={must ? 'must' : icon ? 'with-icon' : undefined}>{icon}{label}{optional && <span className="soft"> (optional)</span>}</label>
+    {children({ id, 'aria-describedby': note ? `${id}n` : undefined, 'aria-invalid': error ? true : undefined, 'aria-required': must || undefined })}
     {note && <p id={`${id}n`} className={error ? 'hint error' : 'hint'}>{note}</p>}</div>;
 }
 export function Dialog({ title, onClose, children, wide, side }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; side?: boolean }) {
@@ -68,7 +79,7 @@ export function Confirm({ title, text, action, danger, busy, only, onYes, onClos
 /** The page heading. Also names the browser tab, so each page is announced. */
 export function PageTitle({ children, name }: { children: string; name?: string }) {
   useEffect(() => { document.title = `${children} - ${BRAND}`; }, [children]);
-  return <h1>{name ? <>{children.slice(0, -name.length)}<span className="you">{name}</span></> : children}</h1>;
+  return <h1>{name ? <>{children.slice(0, -name.length).trim().split(' ').map((w, i) => <Fragment key={i}><span className="word">{w}</span> </Fragment>)}<span className="you word">{name}</span></> : children}</h1>;
 }
 export function Panel({ title, side, children, turn, id }: { title: string; side?: ReactNode; children: ReactNode; turn?: boolean; id?: string }) {
   return <section className={turn ? 'panel turn' : 'panel'} aria-label={title} id={id}><header><h2>{title}</h2>{side}</header>{children}</section>;
@@ -85,9 +96,14 @@ export function Due({ date, done, short }: { date: string; done?: boolean; short
   if (short && daysUntil(date) > 1) return null;
   return <span className={n < 0 ? 'due late' : n <= 1 ? 'due soon' : 'due'}>{dueText(date)}</span>;
 }
+/** The due date on a small card: a calendar sign instead of the word "Due". */
+export function DueChip({ date }: { date: string }) {
+  const n = daysUntil(date), [, word, rest] = dueText(date).replace(n < 200 ? / 20\d\d$/ : '', '').match(/^(Due )?(.*)$/)!;
+  return <span className={`due chip-due${n < 0 ? ' late' : n <= 1 ? ' soon' : ''}`}><CalendarDays size={14} strokeWidth={2.3} aria-hidden="true" /><span>{word && <span className="sr">{word}</span>}{rest[0].toUpperCase() + rest.slice(1)}</span></span>;
+}
 export function StageTag({ p }: { p: Project }) {
   const h = health(p);
-  const [c, t, I]: [string, string, LucideIcon] = h === 'late' ? ['late', 'Plan ended', CalendarX] : h === 'risk' ? ['risk', trouble(p), TriangleAlert] : [p.stage, stageText[p.stage], p.stage === 'active' ? CirclePlay : CircleCheckBig];
+  const [c, t, I]: [string, string, LucideIcon] = h === 'risk' ? ['risk', trouble(p), TriangleAlert] : [p.stage, stageText[p.stage], p.stage === 'active' ? CirclePlay : CircleCheckBig];
   return <span className={`tag ${c}`}><I size={15} strokeWidth={2.4} aria-hidden="true" />{t}</span>;
 }
 /** How full a bar is, from 0 to 1. */
@@ -108,17 +124,18 @@ export function Faces({ p, max = 4 }: { p: Project; max?: number }) {
 }
 export function ProjectCards({ list }: { list: Project[] }) {
   return <Glide as="ul" className="cards">{list.map((p) => <li key={p.id} data-glide={p.id}><Link to={`/projects/${p.id}`} className="pcard">
-    <span className="pcard-top"><BrandMark name={p.name} v={part(p)} /><span className="pcard-name"><b>{p.name}</b><span className="soft">{p.services.join(', ')}</span></span></span>
-    <span className="pcard-state"><StageTag p={p} />{p.stage === 'active' && health(p) !== 'late' && <span className="soft">{planText(p.dueDate)}</span>}</span>
+    <span className="pcard-top"><BrandMark id={p.id} name={p.name} v={part(p)} /><span className="pcard-name"><b>{p.name}</b><span className="soft">{p.services.join(', ')}</span></span></span>
+    <span className="pcard-state"><StageTag p={p} /></span>
     <MonthLine p={p} /><span className="pcard-end"><span className="soft">{ownerNames(p)}</span><Faces p={p} /></span></Link></li>)}</Glide>;
 }
 /** Searchable staff list used wherever someone has to be chosen. */
-export function PeoplePicker({ people, value, onChange, note, focus = true }: { focus?: boolean; people: Person[]; value: string; onChange: (id: string) => void; note?: (p: Person) => string }) {
-  const { deptName } = useSession(); const [q, setQ] = useState(''); const name = useId();
+/** Chooses one person. With a list as `value`, chooses several, and pressing someone again takes them off. */
+export function PeoplePicker({ people, value, onChange, note, focus = true }: { focus?: boolean; people: Person[]; value: string | string[]; onChange: (id: string) => void; note?: (p: Person) => string }) {
+  const { deptName } = useSession(); const [q, setQ] = useState(''); const name = useId(); const many = Array.isArray(value), on = (id: string) => (many ? value.includes(id) : value === id);
   const list = useMemo(() => { const s = q.trim().toLowerCase(); return people.filter((p) => !s || `${p.name} ${p.jobTitle} ${deptName(p.departmentId)}`.toLowerCase().includes(s)); }, [people, q, deptName]);
-  return <fieldset className="picker"><legend className="sr">Choose a person</legend>
+  return <fieldset className="picker"><legend className={focus ? 'label must' : 'sr'}>{many ? 'Choose one or more people' : 'Choose a person'}</legend>
     <input type="search" data-autofocus={focus || undefined} aria-label="Search people" placeholder="Search by name, job or department" value={q} onChange={(e) => setQ(e.target.value)} />
-    <div className="options">{list.map((p) => <label key={p.id} className={value === p.id ? 'on' : ''}><input type="radio" name={name} checked={value === p.id} onChange={() => onChange(p.id)} />
+    <div className="options">{list.map((p) => <label key={p.id} className={on(p.id) ? 'on' : ''}><input type={many ? 'checkbox' : 'radio'} name={name} checked={on(p.id)} onChange={() => onChange(p.id)} />
       <Avatar id={p.id} name={p.name} dept={p.departmentId} size="s" /><span className="lead"><b>{p.name}</b><span className="soft">{p.jobTitle || roleText[p.role]}, {deptName(p.departmentId)}</span></span>{note && <span className="soft end">{note(p)}</span>}</label>)}
-      {!list.length && <p className="soft pad">{people.length ? 'Nobody matches that search.' : 'There is nobody left to ask.'}</p>}</div></fieldset>;
+      {!list.length && <p className="soft pad">{people.length ? 'Nobody matches that search.' : 'There is nobody left to ask.'}</p>}</div>{many && <p className="hint" role="status">{value.length ? `Chosen: ${value.map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(', ')}` : 'Nobody chosen yet.'}</p>}</fieldset>;
 }

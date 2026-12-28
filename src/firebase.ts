@@ -8,6 +8,6 @@ const app = initializeApp({ apiKey: e.VITE_FIREBASE_API_KEY || 'missing', projec
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 if (DEMO) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectAuthEmulator(auth, `http://127.0.0.1:${e.VITE_AUTH_PORT || 9099}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', Number(e.VITE_DB_PORT || 8080));
 }

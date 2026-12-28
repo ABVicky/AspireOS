@@ -24,7 +24,7 @@ function GivenPopup({ list }: { list: JoinRequest[] }) {
   const { find } = useSession(); const { act, busy } = useAct(); const go = useNavigate(); const r = list[0]; const own = r.kind === 'own';
   const seen = (then?: () => void) => act(() => markSeen(db, r)).then((x) => { if (x.ok) then?.(); });
   return <Dialog title={own ? 'A new brand for you' : 'You are on a new brand'} onClose={() => void seen()}><div className="body popup"><p className="from"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} /><span><b>{r.fromName}</b> {own ? 'made you the manager of' : 'put you on the team for'}</span></p>
-    <div className="given"><BrandMark name={r.projectName} /><h3>{r.projectName}</h3></div><p className="soft">{own ? 'Choose your team, then plan the month.' : 'Your tasks for this brand will show in My tasks.'}</p></div><footer className="left"><Btn look="main" disabled={busy} onClick={() => void seen(() => go(`/projects/${r.projectId}`))}>Open brand</Btn><Btn look="quiet" disabled={busy} onClick={() => void seen()}>Later</Btn></footer></Dialog>;
+    <div className="given"><BrandMark id={r.projectId} name={r.projectName} /><h3>{r.projectName}</h3></div><p className="soft">{own ? 'Choose your team, then plan the month.' : 'Your tasks for this brand will show in My tasks.'}</p></div><footer className="left"><Btn look="main" disabled={busy} onClick={() => void seen(() => go(`/projects/${r.projectId}`))}>Open brand</Btn><Btn look="quiet" disabled={busy} onClick={() => void seen()}>Later</Btn></footer></Dialog>;
 }
 /** Opens by itself when someone asks for you, or puts you on a brand. */
 export function RequestPopup() {

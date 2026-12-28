@@ -99,7 +99,7 @@ service cloud.firestore {
         && (!changed().hasAny(['updatedAt']) || request.resource.data.updatedAt == request.time)
         && finishTime(request.resource.data.stage == 'completed', resource.data.stage == 'completed')
         && (
-        managementEdits() || ownerRemovesPeople() || ownerChangesStage()
+        managementEdits() || ownerRemovesPeople() || ownerChangesStage() || ownerChangesBrand()
         || taskIndexChanges(pid) || joins(pid) || assigns(pid)
       );
     }
@@ -107,21 +107,36 @@ service cloud.firestore {
     function platforms() { return ['Instagram', 'Facebook', 'YouTube', 'LinkedIn', 'Google', 'Website']; }
     function workKinds() {
       return ['', 'reel', 'post', 'carousel', 'story', 'video', 'captions', 'calendar', 'replies', 'campaign', 'creative', 'adcheck', 'landing',
-        'leads', 'keywords', 'blog', 'onpage', 'technical', 'backlinks', 'listing', 'shoot', 'design', 'report'];
+        'leads', 'keywords', 'blog', 'onpage', 'technical', 'backlinks', 'listing', 'webpage', 'webcare', 'shoot', 'edit', 'design', 'report'];
     }
-    // The same list as OUTPUTS in src/work.ts.
-    function amount(m, k) { return m.get(k, 0) is int && m.get(k, 0) >= 0 && m.get(k, 0) <= 31; }
+    // The same list as OUTPUTS in src/work.ts, and up to 10 typed in for the brand, which start with "own:". Whole numbers from 0 to 31, checked in one step. Numbers saved as text are refused.
+    function amounts(m) {
+      let all = m.values().join(',');
+      let own = m.keys().removeAll(['stories', 'reels', 'posts', 'designs', 'campaigns', 'seo', 'website', 'shoots']).join('\n');
+      return m is map && (own == '' || own.matches('own:[^\n]{2,40}(\nown:[^\n]{2,40}){0,9}'))
+        && (m.size() == 0 || all.matches('([0-9]|[12][0-9]|3[01])(,([0-9]|[12][0-9]|3[01])){0,17}') && !m.values().hasAny(all.split(',')));
+    }
+    // Management can type any service: 1 to 10 different ones, each 2 to 50 letters. Checked in one step to stay within the limit on rule size.
+    function services(l) {
+      let all = l.join('\n');
+      return l is list && l.toSet().size() == l.size() && all.matches('[^\n]{2,50}(\n[^\n]{2,50}){0,9}') && l.hasOnly(all.split('\n'));
+    }
+    // The logo is a small picture. Links are full web addresses, one for each platform, checked in one step.
+    function pages(d) {
+      let l = d.get('links', {});
+      let all = l.values().join('\n');
+      return l is map && l.keys().hasOnly(platforms()) && (l.size() == 0 || all.size() <= 2000 && all.matches('https?://[^\\s]+(\nhttps?://[^\\s]+){0,5}') && l.values().hasOnly(all.split('\n')))
+        && d.get('logo', '') is string && d.get('logo', '').size() <= 24000 && d.get('logo', '').matches('(data:image/jpeg;base64,[A-Za-z0-9+/=]+)?');
+    }
     function brandText(d) {
-      return text(d.name, 2, 120) && text(d.brief, 10, 5000) && day(d.dueDate) && link(d.briefLink)
-        && d.services is list && d.services.hasOnly(['Social media marketing', 'Performance marketing', 'Lead generation', 'SEO', 'Digital marketing']) && d.services.size() <= 5
+      return text(d.name, 2, 120) && text(d.brief, 10, 5000) && link(d.briefLink)
+        && services(d.services)
         && d.platforms is list && d.platforms.hasOnly(platforms()) && d.platforms.size() <= 6
-        && d.monthly is map && d.monthly.keys().hasOnly(['stories', 'reels', 'posts', 'designs', 'campaigns', 'seo'])
-        && amount(d.monthly, 'stories') && amount(d.monthly, 'reels') && amount(d.monthly, 'posts')
-        && amount(d.monthly, 'designs') && amount(d.monthly, 'campaigns') && amount(d.monthly, 'seo');
+        && pages(d) && amounts(d.monthly);
     }
     function newBrand(pid, d) {
       let who = d.ownerIds[0];
-      return d.keys().hasOnly(['name', 'brief', 'briefLink', 'services', 'platforms', 'monthly', 'dueDate', 'stage', 'addedBy', 'addedByName',
+      return d.keys().hasOnly(['name', 'brief', 'briefLink', 'services', 'platforms', 'logo', 'links', 'monthly', 'stage', 'addedBy', 'addedByName',
             'ownerIds', 'memberIds', 'members', 'tasks', 'lastTaskId', 'createdAt', 'updatedAt', 'completedAt'])
         && brandText(d) && d.stage == 'active' && d.addedBy == uid() && d.addedByName == me().name
         && d.ownerIds == [who] && d.memberIds == [who] && d.members.keys().hasOnly([who])
@@ -161,9 +176,9 @@ service cloud.firestore {
       let n = request.resource.data;
       let o = resource.data;
       return me().role == 'management'
-        && changed().hasOnly(['name', 'brief', 'briefLink', 'services', 'platforms', 'monthly', 'dueDate', 'stage',
+        && changed().hasOnly(['name', 'brief', 'briefLink', 'services', 'platforms', 'logo', 'links', 'monthly', 'stage',
              'ownerIds', 'memberIds', 'members', 'updatedAt', 'completedAt'])
-        && brandText(n) && n.stage in ['active', 'completed']
+        && (!changed().hasAny(['name', 'brief', 'briefLink', 'services', 'platforms', 'logo', 'links', 'monthly']) || brandText(n)) && n.stage in ['active', 'completed']
         && onlyRemovesPeople(n, o)
         && o.ownerIds.hasAll(n.ownerIds)
         && n.memberIds.hasAll(n.ownerIds)
@@ -180,6 +195,11 @@ service cloud.firestore {
         && changed().hasOnly(['members', 'memberIds', 'updatedAt'])
         && onlyRemovesPeople(request.resource.data, resource.data)
         && request.resource.data.memberIds.hasAll(resource.data.ownerIds);
+    }
+    // The brand's manager keeps its logo, page links and monthly deliverables up to date.
+    function ownerChangesBrand() {
+      return isOwner(resource.data) && resource.data.stage == 'active'
+        && changed().hasOnly(['logo', 'links', 'monthly', 'updatedAt']) && pages(request.resource.data) && amounts(request.resource.data.monthly);
     }
     function ownerChangesStage() {
       return isOwner(resource.data)
@@ -236,9 +256,9 @@ service cloud.firestore {
       );
     }
     function requestShape(pid, toId, r, p, t) {
-      return r.keys().hasOnly(['projectId', 'projectName', 'dueDate', 'fromId', 'fromName', 'fromManagerId',
+      return r.keys().hasOnly(['projectId', 'projectName', 'fromId', 'fromName', 'fromManagerId',
              'toId', 'toName', 'toManagerId', 'toDepartmentId', 'kind', 'message', 'status', 'declineReason', 'seen', 'createdAt', 'respondedAt'])
-        && r.projectId == pid && r.projectName == p.name && r.dueDate == p.dueDate
+        && r.projectId == pid && r.projectName == p.name
         && r.fromId == uid() && r.fromName == me().name && r.fromManagerId == me().managerId
         && r.toId == toId && toId != uid() && t.active == true && t.role != 'management'
         && r.toName == t.name && r.toManagerId == t.managerId && r.toDepartmentId == t.departmentId
@@ -310,8 +330,10 @@ service cloud.firestore {
     function doerFields() { return ['status', 'completedAt', 'steps', 'sentAt', 'comments', 'postedOn', 'liveLink']; }
     // Creative work for a brand is approved by the brand's manager or management. The same list as CHECKED in src/work.ts.
     function checked(kind) {
-      return kind in ['reel', 'post', 'carousel', 'story', 'video', 'captions', 'calendar', 'campaign', 'creative', 'landing', 'blog', 'design', 'report'];
+      return kind in ['reel', 'post', 'carousel', 'story', 'video', 'captions', 'calendar', 'campaign', 'creative', 'landing', 'webpage', 'blog', 'edit', 'design', 'report'] || ownKind(kind);
     }
+    // A deliverable typed in for one brand.
+    function ownKind(kind) { return kind.matches('own:[^\n]{2,40}'); }
     function reviewOk(pid) {
       let n = request.resource.data;
       let o = resource.data;
@@ -338,7 +360,7 @@ service cloud.firestore {
       return t.keys().hasOnly(['projectId', 'projectName', 'title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId',
              'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink'])
         && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
-        && t.kind in workKinds() && (t.platform == '' || t.platform in platforms())
+        && (t.kind in workKinds() || ownKind(t.kind)) && (t.platform == '' || t.platform in platforms())
         && text(t.title, 2, 160) && text(t.details, 0, 3000) && day(t.dueDate)
         && t.status in ['todo', 'doing', 'changes', 'review', 'done'] && t.priority in ['urgent', 'high', 'normal', 'low']
         && t.steps is list && t.steps.size() <= 30;

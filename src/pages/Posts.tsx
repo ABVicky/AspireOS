@@ -29,7 +29,7 @@ export function PostsPage() {
 function BrandPosts({ p, on, missed }: { p: Project; on: string; missed: boolean }) {
   const from = missed ? shift(on, -BACK) : on; const r = useLive<Task>(`posts:${p.id}:${from}:${on}`, () => query(collection(db, 'projects', p.id, 'tasks'), where('dueDate', '>=', from), where('dueDate', '<=', on)));
   const l = r.data.filter((t) => isPost(t.kind) && (t.dueDate === on || !t.postedOn)).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title));
-  return <section className="panel posts" aria-label={p.name}><header><Link to={`/projects/${p.id}`} className="posts-brand"><BrandMark name={p.name} size="s" /><h2>{p.name}</h2></Link></header>{r.error ? <Problem>{r.error}</Problem> : <ul className="tasks">{l.map((t) => <PostRow key={t.id} t={t} old={t.dueDate < on} />)}</ul>}</section>;
+  return <section className="panel posts" aria-label={p.name}><header><Link to={`/projects/${p.id}`} className="posts-brand"><BrandMark id={p.id} name={p.name} size="s" /><h2>{p.name}</h2></Link></header>{r.error ? <Problem>{r.error}</Problem> : <ul className="tasks">{l.map((t) => <PostRow key={t.id} t={t} old={t.dueDate < on} />)}</ul>}</section>;
 }
 function PostRow({ t, old }: { t: Task; old: boolean }) {
   const { me, find } = useSession(); const can = useRights()(t), x = find(t.assigneeId), name = x?.name ?? t.assigneeName;

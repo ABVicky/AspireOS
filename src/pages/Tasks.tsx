@@ -1,27 +1,29 @@
-import { Check, CircleCheckBig, CirclePlay, Eye, Flag, ListChecks, ListTodo, MessageSquare, Pencil, PencilLine, Play, Plus, RotateCcw, Send } from 'lucide-react';
+import { Check, CircleCheckBig, CirclePlay, Eye, Flag, FoldHorizontal, ListChecks, ListTodo, MessageSquare, Pencil, PencilLine, Play, Plus, RotateCcw, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { addTask, deleteTask, editTask, setTaskStatus } from '../data';
 import { db } from '../firebase';
 import { AGENCY, brandOf, canGiveTo, canGo, goodDay, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskRights, today } from '../lib';
-import { useGlide } from '../motion';
+import { calm, Slide, useGlide, usePhone } from '../motion';
 import { useProjects, useRights } from '../queries';
 import { useAct, useSession } from '../state';
 import type { Priority, Project, Status, Task } from '../types';
-import { Avatar, BrandMark, Btn, Confirm, Dialog, Due, Field, PlatformMark } from '../ui';
-import { CHECKED, PLATFORMS, WORK, WORK_GROUPS, workOf } from '../work';
+import { Avatar, BrandMark, Btn, Confirm, Dialog, Due, DueChip, Field, MustNote, PlatformMark } from '../ui';
+import { isOwn, needsCheck, outputsIn, PLATFORMS, WORK, workOf } from '../work';
 import { finishWord, MoveDialog } from './Review';
 
 /** What this person just moved, so only other people's changes are pointed out. */
 const myMoves = new Map<string, Status>();
+/** Tasks in different brands can share an id, so the brand is part of the key. */
+const keyOf = (t: Task) => (t.projectId ?? '') + t.id;
 const said = (t: Task, s: Status) => `${s === 'done' ? t.status === 'review' ? 'Approved' : 'Done' : s === 'review' ? 'Sent for review' : s === 'changes' ? 'Changes asked for' : s === 'doing' ? t.status === 'todo' ? 'Started' : 'Back in progress' : 'Moved back'}: ${t.title}`;
 /** Moves tasks along the board. Sending for review and asking for changes first ask for a few words, so put `box` on the page. */
 export function useMove() {
   const { me } = useSession(); const { act, busy } = useAct(); const rights = useRights(); const [ask, setAsk] = useState<{ t: Task; to: 'review' | 'changes' } | null>(null);
   const put = (t: Task, s: Status, words = '') => {
-    myMoves.set(t.id, s);
+    myMoves.set(keyOf(t), s);
     // A review step leaves a comment, and a comment stays. Reopened work may need approval again. So neither offers Undo.
-    const undo = words || t.status === 'done' && mustSend(t, rights(t).check) ? undefined : () => { myMoves.set(t.id, t.status); return setTaskStatus(db, me, { ...t, status: s }, t.status); };
+    const undo = words || t.status === 'done' && mustSend(t, rights(t).check) ? undefined : () => { myMoves.set(keyOf(t), t.status); return setTaskStatus(db, me, { ...t, status: s }, t.status); };
     return act(() => setTaskStatus(db, me, t, s, words), said(t, s), undo);
   };
   const move = (t: Task, s: Status) => {
@@ -39,9 +41,10 @@ export function TaskCheck({ t, can }: { t: Task; can: boolean }) {
   return <><button type="button" className={`check s-${t.status}`} disabled={busy} title={word} aria-label={`${word}: ${t.title}`} onClick={() => move(t, done ? 'doing' : 'done')}>{art}</button>{box}</>;
 }
 /** The next step for a task. Finishing work that needs no review is the circle's job. */
-export function TaskButtons({ t }: { t: Task }) {
+export function TaskButtons({ t, card }: { t: Task; card?: boolean }) {
   const { move, busy, box } = useMove(); const check = useRights()(t).check;
-  if (t.status === 'done') return null;
+  // A card shows only the next step. It can be moved back by dragging it, or from the open task.
+  if (t.status === 'done' || card && t.status === 'doing' && !mustSend(t, check)) return null;
   return <span className={`moves${t.status === 'review' && check ? ' two-btns' : ''}`}>{t.status === 'todo' ? <Btn small look="live" disabled={busy} aria-label={`Start: ${t.title}`} onClick={() => move(t, 'doing')}><Play size={14} aria-hidden="true" />Start</Btn>
     : t.status === 'review' ? check ? <><Btn small look="good" disabled={busy} aria-label={`Approve: ${t.title}`} onClick={() => move(t, 'done')}><Check size={15} aria-hidden="true" />Approve</Btn><Btn small disabled={busy} aria-label={`Ask for changes: ${t.title}`} onClick={() => move(t, 'changes')}>Changes</Btn></>
       : <Btn small look="quiet" disabled={busy} aria-label={`Take back: ${t.title}`} onClick={() => move(t, 'doing')}><RotateCcw size={14} aria-hidden="true" />Take back</Btn>
@@ -79,8 +82,8 @@ function Extras({ t }: { t: Task }) {
 /** One line per task, for lists that mix brands. */
 export function TaskRow({ t, canStatus, linked = true, who }: { t: Task; canStatus: boolean; linked?: boolean; who?: boolean }) {
   const { find } = useSession(); const x = find(t.assigneeId);
-  return <li data-glide={(t.projectId ?? '') + t.id} className={`task-row ${t.status}`}><TaskCheck t={t} can={canStatus} />
-    <span className="lead"><TaskLink t={t}>{t.title}</TaskLink><span className="under">{t.projectId && <BrandMark name={brandOf(t)} size="s" />}{linked && t.projectId ? <Link to={`/projects/${t.projectId}`} className="soft">{brandOf(t)}</Link> : <span className="soft">{brandOf(t)}</span>}<WorkTag t={t} /><Extras t={t} />{who && <span className="who"><Avatar id={t.assigneeId} name={x?.name ?? t.assigneeName} dept={x?.departmentId} size="s" />{x?.name ?? t.assigneeName}</span>}</span></span>
+  return <li data-glide={keyOf(t)} className={`task-row ${t.status}`}><TaskCheck t={t} can={canStatus} />
+    <span className="lead"><TaskLink t={t}>{t.title}</TaskLink><span className="under">{t.projectId && <BrandMark id={t.projectId} name={brandOf(t)} size="s" />}{linked && t.projectId ? <Link to={`/projects/${t.projectId}`} className="soft">{brandOf(t)}</Link> : <span className="soft">{brandOf(t)}</span>}<WorkTag t={t} /><Extras t={t} />{who && <span className="who"><Avatar id={t.assigneeId} name={x?.name ?? t.assigneeName} dept={x?.departmentId} size="s" />{x?.name ?? t.assigneeName}</span>}</span></span>
     {t.status !== 'todo' && t.status !== 'done' && <StatusTag s={t.status} />}{t.priority !== 'normal' && <PriorityTag p={t.priority} />}<Due date={t.dueDate} done={t.status === 'done'} />{canStatus && <TaskButtons t={t} />}</li>;
 }
 
@@ -88,34 +91,59 @@ export function TaskRow({ t, canStatus, linked = true, who }: { t: Task; canStat
 function useFresh(tasks: Task[]) {
   const { me } = useSession(); const was = useRef<Map<string, Status> | null>(null); const [fresh, set] = useState<Record<string, number>>({});
   useEffect(() => {
-    const before = was.current; was.current = new Map(tasks.map((t) => [t.id, t.status])); if (!before) return;
-    const news = tasks.filter((t) => before.has(t.id) ? before.get(t.id) !== t.status && myMoves.get(t.id) !== t.status : t.createdBy !== me.id && Date.now() - (t.createdAt?.toMillis() ?? 0) < 120000).map((t) => t.id); // A board can open with a few tasks and load the rest, so only truly new ones count.
-    tasks.forEach((t) => { if (before.get(t.id) !== t.status) myMoves.delete(t.id); });
+    const before = was.current; was.current = new Map(tasks.map((t) => [keyOf(t), t.status])); if (!before) return;
+    const news = tasks.filter((t) => before.has(keyOf(t)) ? before.get(keyOf(t)) !== t.status && myMoves.get(keyOf(t)) !== t.status : t.createdBy !== me.id && Date.now() - (t.createdAt?.toMillis() ?? 0) < 120000).map(keyOf); // A board can open with a few tasks and load the rest, so only truly new ones count.
+    tasks.forEach((t) => { if (before.get(keyOf(t)) !== t.status) myMoves.delete(keyOf(t)); });
     if (news.length) set((f) => ({ ...f, ...Object.fromEntries(news.map((id) => [id, Date.now()])) }));
   }, [tasks, me.id]);
   useEffect(() => { if (!Object.keys(fresh).length) return; const timer = setTimeout(() => set((f) => Object.fromEntries(Object.entries(f).filter(([, at]) => Date.now() - at < 8000))), 8100); return () => clearTimeout(timer); }, [fresh]);
   return fresh;
 }
 
-/** Tasks in five columns, one for each stage. Cards can be dragged, or moved with their buttons. */
-export function TaskBoard({ tasks, canMove, canEdit, onEdit, onAdd, brands, doneNote }: { brands?: boolean; doneNote?: string; tasks: Task[]; canMove: (t: Task) => boolean; canEdit: (t: Task) => boolean; onEdit: (t: Task) => void; onAdd?: () => void }) {
-  const { find, me } = useSession(); const { move, busy, box } = useMove(); const rights = useRights(); const [drag, setDrag] = useState<Task | null>(null); const [over, setOver] = useState<Status | null>(null); const [all, setAll] = useState(false); const board = useGlide<HTMLDivElement>(); const fresh = useFresh(tasks);
+/** How much of a task's checklist is done. */
+function Steps({ t }: { t: Task }) {
+  const steps = stepsOf(t), done = steps.filter((x) => x.d).length; if (!steps.length) return null;
+  return <span className="ticks" title={`Checklist: ${done} of ${steps.length} done`}><span className="two" aria-hidden="true"><i className="k-done" style={{ '--v': done / steps.length } as CSSProperties} /></span><span className="sr">Checklist </span>{done}/{steps.length}</span>;
+}
+/** Stages this person keeps folded, remembered on this device. */
+function useFolded(): [Status[], (s: Status) => void] {
+  const [l, set] = useState<Status[]>(() => { try { return STATUSES.filter((s) => (JSON.parse(localStorage.getItem('board:folded') ?? '[]') as string[]).includes(s)); } catch { return []; } });
+  return [l, (s) => { const n = l.includes(s) ? l.filter((x) => x !== s) : [...l, s]; set(n); localStorage.setItem('board:folded', JSON.stringify(n)); }];
+}
+/** Tasks in five columns, one for each stage. Cards can be dragged, or moved with their buttons. A stage can be folded, and an empty one folds itself. */
+export function TaskBoard({ tasks: every, canMove, canEdit, onEdit, onAdd, brands, doneNote }: { brands?: boolean; doneNote?: string; tasks: Task[]; canMove: (t: Task) => boolean; canEdit: (t: Task) => boolean; onEdit: (t: Task) => void; onAdd?: () => void }) {
+  const { find, me } = useSession(); const { move, busy, box } = useMove(); const rights = useRights(); const [drag, setDrag] = useState<Task | null>(null); const [over, setOver] = useState<Status | null>(null); const [all, setAll] = useState(false); const board = useGlide<HTMLDivElement>(); const fresh = useFresh(every); const [folded, fold] = useFolded();
+  // Pressing a face shows only that person's tasks.
+  const [picked, setOnly] = useState(''); const faces = [...new Map(every.map((t) => [t.assigneeId, find(t.assigneeId)?.name ?? t.assigneeName]))].sort((a, b) => Number(b[0] === me.id) - Number(a[0] === me.id) || a[1].localeCompare(b[1])); const only = faces.some(([id]) => id === picked) ? picked : ''; const tasks = only ? every.filter((t) => t.assigneeId === only) : every;
   const drop = { todo: 'Drop to move back', doing: drag?.status === 'done' ? 'Drop to reopen' : drag?.status === 'todo' ? 'Drop to start' : 'Drop to carry on', changes: 'Drop to ask for changes', review: 'Drop to send for review', done: drag?.status === 'review' ? 'Drop to approve' : 'Drop to finish' };
   const empty = { todo: 'Nothing waiting to start.', doing: 'Nothing in progress.', changes: 'No changes asked for.', review: 'Nothing to review.', done: doneNote ?? 'Finished tasks land here.' };
   const fits = (s: Status) => !!drag && drag.status !== s && canGo(drag, rights(drag).check).includes(s);
-  // Empty stages stay narrow, so the ones with work have room.
-  const wide = STATUSES.map((s) => tasks.some((t) => t.status === s) ? 'minmax(var(--col, 192px), 1fr)' : 'minmax(132px, .55fr)').join(' ');
-  return <><div className="board" ref={board} style={{ '--cols': wide } as CSSProperties}>{STATUSES.map((s) => {
-    const I = STATUS_ICON[s]; const list = tasks.filter((t) => t.status === s).sort((a, b) => s === 'done' ? (b.completedAt?.toMillis() ?? 0) - (a.completedAt?.toMillis() ?? 0) : a.dueDate.localeCompare(b.dueDate)); const shown = s === 'done' && !all ? list.slice(0, 5) : list;
-    return <section key={s} aria-label={`${statusText[s]}, ${list.length}`} className={`column s-${s}${list.length ? '' : ' bare'}${fits(s) ? over === s ? ' can-drop over' : ' can-drop' : ''}`}
+  // A folded or empty stage is a slim strip that still takes a dropped card, so the stages with work have room.
+  const slim = (s: Status) => { const none = !tasks.some((t) => t.status === s); return folded.includes(s) || none && !(s === 'todo' && onAdd) && !(s === 'done' && doneNote); };
+  const wide = STATUSES.map((s) => slim(s) ? '54px' : s === 'done' && !tasks.some((t) => t.status === s) ? 'minmax(138px, .55fr)' : 'minmax(var(--col, 176px), 1fr)').join(' ');
+  // On a phone one stage shows at a time. Press a stage, or swipe, to see the next one.
+  const phone = usePhone(); const [stage, setStage] = useState<Status | null>(null); const bar = useRef<HTMLDivElement>(null); const from = useRef<{ x: number; y: number } | null>(null);
+  const at = stage ?? STATUSES.find((s) => s !== 'done' && tasks.some((t) => t.status === s)) ?? 'todo';
+  const goTo = (s: Status) => { setStage(s); requestAnimationFrame(() => { const el = bar.current?.querySelector<HTMLElement>('[aria-pressed=true]'), row = el?.parentElement; if (el && row) row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: calm() ? 'auto' : 'smooth' }); }); };
+  const swipe = phone ? { onTouchStart: (e: React.TouchEvent) => { from.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, onTouchEnd: (e: React.TouchEvent) => { const a = from.current, b = e.changedTouches[0]; from.current = null; if (!a) return; const x = b.clientX - a.x, y = b.clientY - a.y, to = STATUSES[STATUSES.indexOf(at) + (x < 0 ? 1 : -1)]; if (Math.abs(x) > 70 && Math.abs(y) < 45 && a.x > 24 && a.x < innerWidth - 24 && to) goTo(to); } } : {};
+  return <>{faces.length > 1 && faces.length < 13 && <div className="only-who" role="group" aria-label="Show one person's tasks"><button type="button" className="all" aria-pressed={!only} onClick={() => setOnly('')}>Everyone</button>{faces.map(([id, name]) => <button type="button" key={id} aria-pressed={only === id} aria-label={`Only ${id === me.id ? 'my tasks' : name}`} title={id === me.id ? 'You' : name} onClick={() => setOnly(only === id ? '' : id)}><Avatar id={id} name={name} dept={find(id)?.departmentId} size="s" /></button>)}{only && <span className="soft" role="status">{only === me.id ? 'Only you' : `Only ${find(only)?.name ?? 'this person'}`}</span>}</div>}{phone && <div ref={bar}><Slide swap className="tabs show stage-tabs" role="group" aria-label="Stage">{STATUSES.map((s) => { const n = tasks.filter((t) => t.status === s).length; return <button type="button" key={s} aria-pressed={s === at} onClick={() => goTo(s)}>{statusText[s]} <span>{n}</span></button>; })}</Slide></div>}<div className={drag ? 'board moving' : 'board'} ref={board} {...swipe} style={{ '--cols': wide } as CSSProperties}>{(phone ? [at] : STATUSES).map((s) => {
+    const I = STATUS_ICON[s]; const list = tasks.filter((t) => t.status === s).sort((a, b) => s === 'done' ? (b.completedAt?.toMillis() ?? 0) - (a.completedAt?.toMillis() ?? 0) : a.dueDate.localeCompare(b.dueDate)); const shown = s === 'done' && !all ? list.slice(0, 5) : list, thin = !phone && slim(s);
+    return <section key={s} aria-label={`${statusText[s]}, ${list.length}`} className={`column s-${s}${thin ? ' thin' : ''}${list.length ? '' : ' bare'}${drag?.status === s ? ' home' : ''}${fits(s) ? over === s ? ' can-drop over' : ' can-drop' : ''}`}
       onDragOver={(e) => { if (fits(s)) { e.preventDefault(); setOver(s); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }} onDrop={(e) => { e.preventDefault(); if (drag && fits(s) && !busy) move(drag, s); setDrag(null); setOver(null); }}>
-      <header><I size={19} strokeWidth={2.3} aria-hidden="true" /><h3>{statusText[s]}</h3><span className="n pop" key={list.length}>{list.length}</span></header>
-      <ul>{shown.map((t) => { const who = find(t.assigneeId), can = canMove(t); return <li key={t.id} data-glide={t.id} className={`task ${t.status}${fresh[t.id] ? ' fresh' : ''}${!brands && t.assigneeId === me.id ? ' mine' : ''}${drag?.id === t.id ? ' dragging' : ''}`} draggable={can} onDragStart={(e) => { e.dataTransfer.setData('text/plain', t.title); e.dataTransfer.effectAllowed = 'move'; setDrag(t); }} onDragEnd={() => { setDrag(null); setOver(null); }}>
-        <TaskCheck t={t} can={can} /><span className="lead">{fresh[t.id] && <span className="tag just">Just changed</span>}<TaskLink t={t}>{t.title}</TaskLink>{brands && <span className="under">{t.projectId && <BrandMark name={brandOf(t)} size="s" />}<span className="soft">{brandOf(t)}</span></span>}{(t.kind || t.platform || t.priority !== 'normal' || t.comments > 0 || stepsOf(t).length > 0) && <span className="under"><WorkTag t={t} />{t.priority !== 'normal' && <PriorityTag p={t.priority} />}<Extras t={t} /></span>}</span>{canEdit(t) && <button type="button" className="icon-btn" aria-label={`Edit ${t.title}`} title="Edit" onClick={() => onEdit(t)}><Pencil size={17} /></button>}
-        <span className="task-info"><span className="who"><Avatar id={t.assigneeId} name={who?.name ?? t.assigneeName} dept={who?.departmentId} size="s" />{t.assigneeId === me.id ? 'You' : who?.name ?? t.assigneeName}{who?.active === false && s !== 'done' && <span className="late-text">has left, give this to someone else</span>}</span><Due date={t.dueDate} done={s === 'done'} /></span>
-        {can && s !== 'done' && <TaskButtons t={t} />}</li>; })}</ul>
-      {fits(s) ? <p className="drop-hint">{drop[s]}</p> : !list.length && <p className="column-empty">{empty[s]}</p>}{s === 'done' && list.length > 5 && <Btn small look="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</Btn>}
-      {s === 'todo' && onAdd && <button type="button" className="add-card" onClick={onAdd}><Plus size={18} aria-hidden="true" />Add task</button>}</section>; })}</div>{box}</>;
+      {thin ? <button type="button" className="strip" disabled={!folded.includes(s)} title={folded.includes(s) ? `Open ${statusText[s]}` : empty[s]} onClick={() => fold(s)}><I size={18} strokeWidth={2.3} aria-hidden="true" /><span className="n pop" key={list.length}>{list.length}</span><span className="up">{fits(s) ? drop[s] : statusText[s]}</span></button> : <>
+      <header><h3 className={`tag s-${s}`}><I size={16} strokeWidth={2.4} aria-hidden="true" />{statusText[s]}</h3><span className="n pop" key={list.length}>{list.length}</span>{!phone && <button type="button" className="icon-btn fold" aria-label={`Fold ${statusText[s]}`} title="Fold this stage" onClick={() => fold(s)}><FoldHorizontal size={17} aria-hidden="true" /></button>}</header>
+      {fits(s) && <p className="drop-hint">{drop[s]}</p>}
+      <ul>{shown.map((t) => { const who = find(t.assigneeId), can = canMove(t), name = who?.name ?? t.assigneeName, [first, ...rest] = name.split(' '), typed = !!(workOf(t.kind) || t.platform), done = s === 'done', top = !done && (brands ? !!t.projectId : typed), urgent = !done && t.priority !== 'normal'; return <li key={keyOf(t)} data-glide={keyOf(t)} className={`task ${t.status}${top ? '' : ' no-top'}${fresh[keyOf(t)] ? ' fresh' : ''}${!brands && t.assigneeId === me.id ? ' mine' : ''}${!!drag && keyOf(drag) === keyOf(t) ? ' dragging' : ''}`} draggable={can && !phone} onDragStart={(e) => { e.dataTransfer.setData('text/plain', t.title); e.dataTransfer.effectAllowed = 'move'; const el = e.currentTarget; el.classList.add('lift'); requestAnimationFrame(() => el.classList.remove('lift')); setDrag(t); }} onDragEnd={() => { setDrag(null); setOver(null); }}>
+        {fresh[keyOf(t)] && <span className="tag just">Just changed</span>}
+        {(top || urgent) && <span className="card-top">{top && (brands ? <><BrandMark id={t.projectId} name={brandOf(t)} size="s" /><span className="soft">{brandOf(t)}</span></> : <WorkTag t={t} />)}{urgent && <PriorityTag p={t.priority} />}</span>}
+        {canEdit(t) && <button type="button" className="icon-btn" aria-label={`Edit ${t.title}`} title="Edit" onClick={() => onEdit(t)}><Pencil size={16} /></button>}
+        <span className="card-title"><TaskCheck t={t} can={can} /><TaskLink t={t}>{t.title}</TaskLink></span>
+        {!done && brands && typed && <span className="under"><WorkTag t={t} /></span>}{!done && <Steps t={t} />}
+        <span className="task-info"><span className="who" title={name}><Avatar id={t.assigneeId} name={name} dept={who?.departmentId} size="s" /><span>{t.assigneeId === me.id ? 'You' : <>{first}{rest.length > 0 && <span className="sr"> {rest.join(' ')}</span>}</>}</span></span>{t.comments > 0 && !done && <span className="extra" title="Comments"><MessageSquare size={15} aria-hidden="true" />{t.comments}<span className="sr"> comments</span></span>}{!done && <DueChip date={t.dueDate} />}</span>
+        {who?.active === false && s !== 'done' && <span className="late-text">{first} has left. Give this to someone else.</span>}
+        {can && !done && <TaskButtons t={t} card />}</li>; })}</ul>
+      {!fits(s) && !list.length && <p className="column-empty">{empty[s]}</p>}{s === 'done' && list.length > 5 && <Btn small look="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</Btn>}
+      {s === 'todo' && onAdd && <button type="button" className="add-card" onClick={onAdd}><Plus size={18} aria-hidden="true" />Add task</button>}</>}</section>; })}</div>{box}</>;
 }
 /** Adds or edits a task. With `pick`, the person also chooses the brand, or agency work. */
 export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Project | null; task?: Task; pick?: boolean; forId?: string; onClose: () => void }) {
@@ -126,10 +154,11 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
   const [f, set] = useState({ title: task?.title ?? '', details: task?.details ?? '', assigneeId: task?.assigneeId ?? start, dueDate: task?.dueDate ?? '', priority: task?.priority ?? 'normal' as Priority, kind: task?.kind ?? '', platform: task?.platform ?? '' });
   const [tried, setTried] = useState(false); const [sure, setSure] = useState(false); const staff = choice(p);
   // A brand with chosen platforms offers only those.
+  const ownKinds = (x: Project | null) => outputsIn(Object.keys(x?.monthly ?? {})).map((o) => o.id).filter(isOwn);
   const placesOf = (x: Project | null) => x?.platforms?.length ? PLATFORMS.filter((y) => x.platforms.includes(y)) : PLATFORMS; const places = [...new Set([...placesOf(p), ...(f.platform ? [f.platform] : [])])], work = workOf(f.kind);
   const [withSteps, setWithSteps] = useState(true);
   // Someone who cannot approve creative work cannot turn it into another type either.
-  const kept = !!task?.projectId && CHECKED.includes(task.kind) && !taskRights(p ?? undefined, me, task).check, kinds = WORK.filter((w) => !kept || CHECKED.includes(w.id)), look = !!p && CHECKED.includes(f.kind) && !!f.assigneeId && !p.ownerIds.includes(f.assigneeId) && find(f.assigneeId)?.role !== 'management';
+  const kept = !!task?.projectId && needsCheck(task.kind) && !taskRights(p ?? undefined, me, task).check, kinds = [...ownKinds(p).concat(isOwn(f.kind) ? f.kind : []).filter((x, i, l) => l.indexOf(x) === i).map((x) => workOf(x)!), ...WORK].filter((w) => !kept || needsCheck(w.id)), kindGroups = [...new Set(kinds.map((w) => w.group))], look = !!p && needsCheck(f.kind) && !!f.assigneeId && !p.ownerIds.includes(f.assigneeId) && find(f.assigneeId)?.role !== 'management';
   const gone = task && !staff.some((x) => x.id === task.assigneeId); // Still theirs until someone picks a new person.
   const bad = { title: f.title.trim().length < 2 ? 'Say what needs doing.' : '', dueDate: !goodDay(f.dueDate) ? 'Choose a date.' : '', who: !f.assigneeId ? 'Choose a person.' : '' };
   const save = async (e: FormEvent) => {
@@ -138,14 +167,14 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
     if ((await act<unknown>(() => task ? editTask(db, me, task, v, who) : addTask(db, me, p, v, find(f.assigneeId)!, withSteps ? work?.steps : []), task ? 'Task saved' : f.assigneeId === me.id ? 'Task added' : `Task given to ${who.name}`)).ok) onClose();
   };
   if (sure && task) return <Confirm title="Delete this task?" text={<>"{task.title}" will be removed for everyone. This cannot be undone.</>} action="Delete task" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteTask(db, me, task), 'Task deleted')).ok) onClose(); }} />;
-  return <Dialog title={task ? 'Edit task' : 'Add a task'} onClose={onClose}><form onSubmit={save} noValidate><div className="body">
-    <Field label="Task" error={tried ? bad.title : ''}>{(a) => <input {...a} data-autofocus maxLength={160} value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} />}</Field>
-    {pick && <Field label="Brand" hint={pid ? 'Only people already on this brand can be chosen.' : 'Choose a brand, or keep it as agency work.'}>{(a) => <select {...a} value={pid} onChange={(e) => { const x = list.find((y) => y.id === e.target.value) ?? null; setPid(x?.id ?? ''); set({ ...f, assigneeId: choice(x).some((y) => y.id === f.assigneeId) ? f.assigneeId : '', platform: placesOf(x).includes(f.platform) ? f.platform : '' }); }}><option value="">{AGENCY} (no brand)</option>{brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>}
-    <div className="pair"><Field label="Type of work" optional>{(a) => <select {...a} value={f.kind} onChange={(e) => { const w = workOf(e.target.value); set({ ...f, kind: e.target.value, platform: f.platform || (w?.on && placesOf(p).includes(w.on) ? w.on : '') }); }}>{!kept && <option value="">Something else</option>}{WORK_GROUPS.filter((g) => kinds.some((w) => w.group === g)).map((g) => <optgroup key={g} label={g}>{kinds.filter((w) => w.group === g).map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</optgroup>)}</select>}</Field>
+  return <Dialog title={task ? 'Edit task' : 'Add a task'} onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote />
+    <Field must label="Task" error={tried ? bad.title : ''}>{(a) => <input {...a} data-autofocus maxLength={160} value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} />}</Field>
+    {pick && <Field label="Brand" hint={pid ? 'Only people already on this brand can be chosen.' : 'Choose a brand, or keep it as agency work.'}>{(a) => <select {...a} value={pid} onChange={(e) => { const x = list.find((y) => y.id === e.target.value) ?? null; setPid(x?.id ?? ''); set({ ...f, assigneeId: choice(x).some((y) => y.id === f.assigneeId) ? f.assigneeId : '', platform: placesOf(x).includes(f.platform) ? f.platform : '', kind: isOwn(f.kind) && !ownKinds(x).includes(f.kind) ? '' : f.kind }); }}><option value="">{AGENCY} (no brand)</option>{brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>}
+    <div className="pair"><Field label="Type of work" optional>{(a) => <select {...a} value={f.kind} onChange={(e) => { const w = workOf(e.target.value); set({ ...f, kind: e.target.value, platform: f.platform || (w?.on && placesOf(p).includes(w.on) ? w.on : '') }); }}>{!kept && <option value="">Something else</option>}{kindGroups.map((g) => <optgroup key={g} label={g}>{kinds.filter((w) => w.group === g).map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</optgroup>)}</select>}</Field>
       <Field label="Platform" optional>{(a) => <select {...a} value={f.platform} onChange={(e) => set({ ...f, platform: e.target.value })}><option value="">Not for one platform</option>{places.map((x) => <option key={x}>{x}</option>)}</select>}</Field></div>
-    {!task && work && <label className="with-steps"><input type="checkbox" checked={withSteps} onChange={() => setWithSteps(!withSteps)} /><span><b>Add the usual checklist</b><span className="soft">{work.steps.join(', ')}</span></span></label>}
-    <div className="pair"><Field label="Who" error={tried ? bad.who : ''} hint={look ? 'The brand\'s manager approves this before it is completed.' : undefined}>{(a) => <select {...a} value={f.assigneeId} onChange={(e) => set({ ...f, assigneeId: e.target.value })}>{!f.assigneeId && <option value="">Choose a person</option>}{gone && <option value={task.assigneeId}>{find(task.assigneeId)?.name ?? task.assigneeName}{find(task.assigneeId)?.active && (!p || p.memberIds.includes(task.assigneeId)) ? '' : ' (no longer available)'}</option>}{staff.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (you)' : ''}</option>)}</select>}</Field>
-      <Field label="Due date" error={tried ? bad.dueDate : ''} hint={p && f.dueDate > p.dueDate ? 'This is after the brand\'s plan ends.' : f.dueDate && f.dueDate < today() ? 'This date has passed.' : undefined}>{(a) => <input {...a} type="date" max="2099-12-31" value={f.dueDate} onChange={(e) => set({ ...f, dueDate: e.target.value })} />}</Field></div>
+    {!task && !!work?.steps.length && <label className="with-steps"><input type="checkbox" checked={withSteps} onChange={() => setWithSteps(!withSteps)} /><span><b>Add the usual checklist</b><span className="soft">{work.steps.join(', ')}</span></span></label>}
+    <div className="pair"><Field must label="Who" error={tried ? bad.who : ''} hint={look ? 'The brand\'s manager approves this before it is completed.' : undefined}>{(a) => <select {...a} value={f.assigneeId} onChange={(e) => set({ ...f, assigneeId: e.target.value })}>{!f.assigneeId && <option value="">Choose a person</option>}{gone && <option value={task.assigneeId}>{find(task.assigneeId)?.name ?? task.assigneeName}{find(task.assigneeId)?.active && (!p || p.memberIds.includes(task.assigneeId)) ? '' : ' (no longer available)'}</option>}{staff.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (you)' : ''}</option>)}</select>}</Field>
+      <Field must label="Due date" error={tried ? bad.dueDate : ''} hint={f.dueDate && f.dueDate < today() ? 'This date has passed.' : undefined}>{(a) => <input {...a} type="date" max="2099-12-31" value={f.dueDate} onChange={(e) => set({ ...f, dueDate: e.target.value })} />}</Field></div>
     <fieldset className="field prios"><legend>Priority</legend><div>{PRIORITIES.map((x) => <label key={x} className={`p-${x}${f.priority === x ? ' on' : ''}`}><input type="radio" name="priority" checked={f.priority === x} onChange={() => set({ ...f, priority: x })} /><Flag size={16} strokeWidth={2.4} aria-hidden="true" />{priorityText[x]}</label>)}</div></fieldset>
     <Field label="Details" optional>{(a) => <textarea {...a} rows={4} maxLength={3000} value={f.details} onChange={(e) => set({ ...f, details: e.target.value })} />}</Field></div>
     <footer>{task && <Btn look="quiet" className="push danger-text" onClick={() => setSure(true)}>Delete</Btn>}<Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{task ? 'Save task' : 'Add task'}</Btn></footer></form></Dialog>;
