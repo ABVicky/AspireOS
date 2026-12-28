@@ -1,0 +1,495 @@
+rules_version = '2';
+
+// Every access decision in the system lives in this file.
+// Spec: ../agency-system-spec.md, sections 3 to 5.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    // ---------- who is asking ----------
+    function uid() { return request.auth.uid; }
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function userDoc(id) { return get(/databases/$(db)/documents/users/$(id)).data; }
+    function me() { return userDoc(uid()); }
+    function isActive() {
+      return signedIn()
+        && exists(/databases/$(db)/documents/users/$(uid()))
+        && me().active == true;
+    }
+    function isManagement() { return isActive() && me().role == 'management'; }
+
+    // ---------- the project ----------
+    function projectPath(pid) { return /databases/$(db)/documents/projects/$(pid); }
+    function project(pid) { return get(projectPath(pid)).data; }
+    function isMember(p) { return uid() in p.memberIds; }
+    function isOwner(p) { return uid() in p.ownerIds; }
+    // Owners and employees run the work. Helpers only do their own part.
+    function isTeam(p) { return isMember(p) && p.members[uid()].kind in ['owner', 'employee']; }
+
+    // ---------- small checks ----------
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function text(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function day(v) { return v is string && v.matches('20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'); }
+    // A finish time is set once, by the server clock, and cleared when work is reopened.
+    function finishTime(isDone, wasDone) {
+      return request.resource.data.completedAt == (isDone ? (wasDone ? resource.data.completedAt : request.time) : null);
+    }
+    function link(v) { return v is string && v.size() <= 500 && (v == '' || v.matches('https://.+')); }
+
+    match /departments/{id} {
+      allow read: if isActive();
+      allow create, update: if isManagement()
+        && request.resource.data.keys().hasOnly(['name', 'order'])
+        && text(request.resource.data.name, 2, 60);
+    }
+
+    // People management has added who have not signed up yet. The id is their email.
+    match /invites/{email} {
+      allow get: if (signedIn() && request.auth.token.email == email) || isManagement();
+      allow list: if isManagement();
+      allow create, update: if isManagement() && validPerson(request.resource.data) && !('photo' in request.resource.data) && request.resource.data.email == email;
+      allow delete: if isManagement() || (signedIn() && request.auth.token.email == email);
+    }
+    function validPerson(d) {
+      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerId', 'jobTitle', 'active', 'createdAt', 'photo'])
+        && text(d.name, 2, 80)
+        && text(d.jobTitle, 0, 80)
+        && d.email is string && d.email == d.email.lower()
+        && d.role in ['management', 'manager', 'employee']
+        && (d.role == 'management'
+            ? d.departmentId == null && d.managerId == null
+            : exists(/databases/$(db)/documents/departments/$(d.departmentId))
+              && (d.managerId == null || (d.role == 'employee'
+                  && userDoc(d.managerId).role == 'manager'
+                  && userDoc(d.managerId).departmentId == d.departmentId)));
+    }
+
+    match /users/{id} {
+      allow get: if (signedIn() && uid() == id) || isActive();
+      allow list: if isActive();
+      allow create: if signedIn() && uid() == id && matchesInvite(request.resource.data);
+      // People choose their own picture. Management can only remove one.
+      allow update: if isActive() && id == uid() && changed().hasOnly(['photo']) && picture(request.resource.data.photo);
+      allow update: if isManagement()
+        && request.resource.data.get('photo', '') in [resource.data.get('photo', ''), '']
+        && validPerson(request.resource.data)
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.active is bool
+        // Nobody can lock themselves out or change their own role.
+        && (id != uid() || !changed().hasAny(['role', 'active']));
+    }
+    function picture(v) { return v is string && v.size() <= 40000 && (v == '' || v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
+    function matchesInvite(d) {
+      let i = get(/databases/$(db)/documents/invites/$(request.auth.token.email)).data;
+      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerId', 'jobTitle', 'active', 'createdAt'])
+        && d.email == request.auth.token.email
+        && d.name == i.name && d.role == i.role && d.departmentId == i.departmentId
+        && d.managerId == i.managerId && d.jobTitle == i.jobTitle && d.active == true
+        && d.createdAt == request.time
+        // An invitation works once.
+        && !existsAfter(/databases/$(db)/documents/invites/$(request.auth.token.email));
+    }
+
+    match /projects/{pid} {
+      allow read: if isActive() && (isMember(resource.data) || me().role == 'management');
+
+      // Management adds a brand and gives it a manager in the same step.
+      allow create: if isManagement() && newBrand(pid, request.resource.data);
+
+      allow update: if isActive()
+        && (!changed().hasAny(['updatedAt']) || request.resource.data.updatedAt == request.time)
+        && finishTime(request.resource.data.stage == 'completed', resource.data.stage == 'completed')
+        && (
+        managementEdits() || ownerRemovesPeople() || ownerChangesStage()
+        || taskIndexChanges(pid) || joins(pid) || assigns(pid)
+      );
+    }
+    // The same lists as src/work.ts.
+    function platforms() { return ['Instagram', 'Facebook', 'YouTube', 'LinkedIn', 'Google', 'Website']; }
+    function workKinds() {
+      return ['', 'reel', 'post', 'carousel', 'story', 'video', 'captions', 'calendar', 'replies', 'campaign', 'creative', 'adcheck', 'landing',
+        'leads', 'keywords', 'blog', 'onpage', 'technical', 'backlinks', 'listing', 'shoot', 'design', 'report'];
+    }
+    // The same list as OUTPUTS in src/work.ts.
+    function amount(m, k) { return m.get(k, 0) is int && m.get(k, 0) >= 0 && m.get(k, 0) <= 31; }
+    function brandText(d) {
+      return text(d.name, 2, 120) && text(d.brief, 10, 5000) && day(d.dueDate) && link(d.briefLink)
+        && d.services is list && d.services.hasOnly(['Social media marketing', 'Performance marketing', 'Lead generation', 'SEO', 'Digital marketing']) && d.services.size() <= 5
+        && d.platforms is list && d.platforms.hasOnly(platforms()) && d.platforms.size() <= 6
+        && d.monthly is map && d.monthly.keys().hasOnly(['stories', 'reels', 'posts', 'designs', 'campaigns', 'seo'])
+        && amount(d.monthly, 'stories') && amount(d.monthly, 'reels') && amount(d.monthly, 'posts')
+        && amount(d.monthly, 'designs') && amount(d.monthly, 'campaigns') && amount(d.monthly, 'seo');
+    }
+    function newBrand(pid, d) {
+      let who = d.ownerIds[0];
+      return d.keys().hasOnly(['name', 'brief', 'briefLink', 'services', 'platforms', 'monthly', 'dueDate', 'stage', 'addedBy', 'addedByName',
+            'ownerIds', 'memberIds', 'members', 'tasks', 'lastTaskId', 'createdAt', 'updatedAt', 'completedAt'])
+        && brandText(d) && d.stage == 'active' && d.addedBy == uid() && d.addedByName == me().name
+        && d.ownerIds == [who] && d.memberIds == [who] && d.members.keys().hasOnly([who])
+        && canManage(userDoc(who)) && memberLine(d.members[who], userDoc(who), 'owner') && givenNow(pid, who)
+        && d.tasks == {} && d.lastTaskId == null && d.completedAt == null
+        && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    // Managers, and people in a department without one, can be given a brand.
+    function canManage(t) { return t.active == true && (t.role == 'manager' || (t.role == 'employee' && t.managerId == null)); }
+    function memberLine(m, t, kind) {
+      return m.keys().hasOnly(['name', 'departmentId', 'kind', 'joinedAt'])
+        && m.name == t.name && m.departmentId == t.departmentId && m.kind == kind && m.joinedAt == request.time;
+    }
+    // The person is told in the same step.
+    function givenNow(pid, who) {
+      let r = getAfter(/databases/$(db)/documents/projects/$(pid)/requests/$(who)).data;
+      return r.status == 'assigned' && r.createdAt == request.time;
+    }
+    // Management gives a brand another manager. The brand's manager puts their own people on it.
+    // Everyone else is asked, and joins by accepting. New ids are always added at the end.
+    function assigns(pid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let own = n.ownerIds.size() > o.ownerIds.size();
+      let who = own ? n.ownerIds[o.ownerIds.size()] : n.memberIds[o.memberIds.size()];
+      let t = userDoc(who);
+      return o.stage == 'active'
+        && changed().hasOnly(['memberIds', 'ownerIds', 'members', 'updatedAt'])
+        && (own ? me().role == 'management' && canManage(t) : isOwner(o) && t.active == true && t.managerId == uid())
+        && n.ownerIds == (own ? o.ownerIds.concat([who]) : o.ownerIds) && (!own || !(who in o.ownerIds))
+        && n.memberIds == (who in o.memberIds ? o.memberIds : o.memberIds.concat([who])) && (own || !(who in o.memberIds))
+        && n.members.diff(o.members).affectedKeys().hasOnly([who])
+        && memberLine(n.members[who], t, own ? 'owner' : 'employee') && givenNow(pid, who);
+    }
+    // Management can correct a brand's details, remove people and finish or reopen it.
+    function managementEdits() {
+      let n = request.resource.data;
+      let o = resource.data;
+      return me().role == 'management'
+        && changed().hasOnly(['name', 'brief', 'briefLink', 'services', 'platforms', 'monthly', 'dueDate', 'stage',
+             'ownerIds', 'memberIds', 'members', 'updatedAt', 'completedAt'])
+        && brandText(n) && n.stage in ['active', 'completed']
+        && onlyRemovesPeople(n, o)
+        && o.ownerIds.hasAll(n.ownerIds)
+        && n.memberIds.hasAll(n.ownerIds)
+        && n.ownerIds.size() > 0;
+    }
+    function onlyRemovesPeople(n, o) {
+      return o.memberIds.hasAll(n.memberIds)
+        && n.members.keys().toSet() == n.memberIds.toSet()
+        && n.members.diff(o.members).addedKeys().size() == 0
+        && n.members.diff(o.members).changedKeys().size() == 0;
+    }
+    function ownerRemovesPeople() {
+      return isOwner(resource.data)
+        && changed().hasOnly(['members', 'memberIds', 'updatedAt'])
+        && onlyRemovesPeople(request.resource.data, resource.data)
+        && request.resource.data.memberIds.hasAll(resource.data.ownerIds);
+    }
+    function ownerChangesStage() {
+      return isOwner(resource.data)
+        && changed().hasOnly(['stage', 'completedAt', 'updatedAt'])
+        && ((resource.data.stage == 'active' && request.resource.data.stage == 'completed')
+            || (resource.data.stage == 'completed' && request.resource.data.stage == 'active'));
+    }
+    // The project keeps a one-line index of each task. It must always match the task itself.
+    function taskIndexChanges(pid) {
+      let n = request.resource.data;
+      let tid = n.lastTaskId;
+      return (isMember(resource.data) || me().role == 'management')
+        && resource.data.stage == 'active'
+        && changed().hasOnly(['tasks', 'lastTaskId', 'updatedAt'])
+        && n.tasks.diff(resource.data.tasks).affectedKeys().hasOnly([tid])
+        && (existsAfter(/databases/$(db)/documents/projects/$(pid)/tasks/$(tid))
+            ? indexMatches(n.tasks[tid], getAfter(/databases/$(db)/documents/projects/$(pid)/tasks/$(tid)).data)
+            : !(tid in n.tasks));
+    }
+    function indexMatches(entry, t) {
+      return entry == { 's': t.status, 'd': t.dueDate, 'a': t.assigneeId, 'k': t.kind, 'p': t.postedOn };
+    }
+    // Anyone from another team joins by accepting a request.
+    function joins(pid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let path = /databases/$(db)/documents/projects/$(pid)/requests/$(uid());
+      let r = get(path).data;
+      return exists(path) && r.status == 'pending' && getAfter(path).data.status == 'accepted'
+        && o.stage == 'active'
+        && changed().hasOnly(['memberIds', 'members', 'updatedAt'])
+        && n.memberIds.size() == n.memberIds.toSet().size()
+        && n.memberIds.toSet() == o.memberIds.toSet().union([uid()].toSet())
+        && n.members.diff(o.members).affectedKeys().hasOnly([uid()])
+        && r.kind in ['employee', 'helper'] && memberLine(n.members[uid()], me(), r.kind);
+    }
+
+    // Client contact details. Employees and helpers never see these.
+    match /projects/{pid}/private/client {
+      allow read: if isActive() && (me().role == 'management' || isOwner(project(pid)));
+      allow create, update: if isManagement()
+        && request.resource.data.keys().hasOnly(['contactName', 'phone', 'email'])
+        && text(request.resource.data.contactName, 0, 120) && text(request.resource.data.phone, 0, 40)
+        && text(request.resource.data.email, 0, 120);
+    }
+
+    // The id is the person asked, so one person has at most one request per project.
+    match /projects/{pid}/requests/{toId} {
+      allow read: if isActive() && (toId == uid() || me().role == 'management' || isMember(project(pid)));
+      allow create: if isActive() && (validRequest(pid, toId, request.resource.data) || assignment(pid, toId, request.resource.data));
+      allow update: if isActive() && (
+        (resource.data.status != 'pending' && validRequest(pid, toId, request.resource.data)) || assignment(pid, toId, request.resource.data)
+        || answers(pid, toId) || withdraws(pid) || marksSeen() || movesManager(['toManagerId', 'fromManagerId', 'projectName'])
+      );
+    }
+    function requestShape(pid, toId, r, p, t) {
+      return r.keys().hasOnly(['projectId', 'projectName', 'dueDate', 'fromId', 'fromName', 'fromManagerId',
+             'toId', 'toName', 'toManagerId', 'toDepartmentId', 'kind', 'message', 'status', 'declineReason', 'seen', 'createdAt', 'respondedAt'])
+        && r.projectId == pid && r.projectName == p.name && r.dueDate == p.dueDate
+        && r.fromId == uid() && r.fromName == me().name && r.fromManagerId == me().managerId
+        && r.toId == toId && toId != uid() && t.active == true && t.role != 'management'
+        && r.toName == t.name && r.toManagerId == t.managerId && r.toDepartmentId == t.departmentId
+        && text(r.message, 0, 500) && r.declineReason == '' && r.seen == false && r.createdAt == request.time;
+    }
+    function validRequest(pid, toId, r) {
+      let p = project(pid);
+      let t = userDoc(toId);
+      return r.status == 'pending' && r.respondedAt == null && requestShape(pid, toId, r, p, t)
+        && isTeam(p) && p.stage == 'active' && !(toId in p.memberIds)
+        && r.kind == (t.departmentId == me().departmentId ? 'employee' : 'helper');
+    }
+    // Written together with assigns() or newBrand(), which check who may do it.
+    function assignment(pid, toId, r) {
+      let p = getAfter(projectPath(pid)).data;
+      return r.status == 'assigned' && r.respondedAt == request.time && requestShape(pid, toId, r, p, userDoc(toId))
+        && p.updatedAt == request.time && p.members[toId].joinedAt == request.time
+        && (r.kind == 'own' ? me().role == 'management' && toId in p.ownerIds : r.kind == 'employee' && isOwner(p));
+    }
+    function answers(pid, toId) {
+      return toId == uid() && resource.data.status == 'pending'
+        && changed().hasOnly(['status', 'declineReason', 'respondedAt'])
+        && request.resource.data.respondedAt == request.time
+        && text(request.resource.data.declineReason, 0, 500)
+        && (request.resource.data.status == 'declined'
+            || (request.resource.data.status == 'accepted'
+              && uid() in getAfter(projectPath(pid)).data.memberIds
+              && getAfter(projectPath(pid)).data.members[uid()].kind == resource.data.kind));
+    }
+    function withdraws(pid) {
+      return changed().hasOnly(['status'])
+        && ((resource.data.status == 'pending' && request.resource.data.status == 'cancelled'
+              && (resource.data.fromId == uid() || me().role == 'management' || isOwner(project(pid))))
+            || (resource.data.status != 'removed' && request.resource.data.status == 'removed'
+              && resource.data.toId in project(pid).memberIds
+              && (me().role == 'management' || isOwner(project(pid)))
+              && !(resource.data.toId in getAfter(projectPath(pid)).data.memberIds)));
+    }
+    function marksSeen() {
+      return (resource.data.fromId == uid() || (resource.data.toId == uid() && resource.data.status == 'assigned')) && changed().hasOnly(['seen']) && request.resource.data.seen == true;
+    }
+    // When someone changes manager, management moves their history to the new manager.
+    function movesManager(fields) { return me().role == 'management' && changed().hasOnly(fields); }
+
+    // ---------- tasks on a brand's project ----------
+    // Management, owners and whoever made a task manage it. The person doing it moves it along.
+    function onProject(pid) { return isMember(project(pid)) || me().role == 'management'; }
+    function managesTask(pid) {
+      return me().role == 'management' || isOwner(project(pid)) || (resource.data.createdBy == uid() && isMember(project(pid)));
+    }
+    match /projects/{pid}/tasks/{tid} {
+      allow read: if isActive() && onProject(pid);
+      allow create: if isActive() && project(pid).stage == 'active' && onProject(pid)
+        && newTask(request.resource.data)
+        && request.resource.data.projectName == project(pid).name
+        && validTask(pid, tid, request.resource.data) && assigneeOk(pid, request.resource.data);
+      allow update: if isActive() && (
+        movesManager(['assigneeManagerId', 'projectName'])
+        || (project(pid).stage == 'active' && onProject(pid) && (countsComment()
+          || (validTask(pid, tid, request.resource.data) && changed().hasOnly(['postedOn', 'liveLink']) && isTeam(project(pid)))
+          || (validTask(pid, tid, request.resource.data) && doneTimeOk() && sentTimeOk() && talkCounts() && reviewOk(pid)
+            && (!reassigned() || assigneeOk(pid, request.resource.data))
+            && ((managesTask(pid) && changed().hasOnly(managerFields())) || (resource.data.assigneeId == uid() && changed().hasOnly(doerFields()))))))
+      );
+      allow delete: if isActive() && project(pid).stage == 'active' && managesTask(pid)
+        && !(tid in getAfter(projectPath(pid)).data.tasks);
+    }
+    function managerFields() { return ['title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId', 'dueDate', 'status', 'completedAt', 'priority', 'steps', 'kind', 'platform', 'sentAt', 'comments', 'postedOn', 'liveLink']; }
+    function doerFields() { return ['status', 'completedAt', 'steps', 'sentAt', 'comments', 'postedOn', 'liveLink']; }
+    // Creative work for a brand is approved by the brand's manager or management. The same list as CHECKED in src/work.ts.
+    function checked(kind) {
+      return kind in ['reel', 'post', 'carousel', 'story', 'video', 'captions', 'calendar', 'campaign', 'creative', 'landing', 'blog', 'design', 'report'];
+    }
+    function reviewOk(pid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return me().role == 'management' || isOwner(project(pid))
+        // Changing the type of work is not a way around it.
+        || ((n.status != 'changes' || o.status == 'changes') && (!checked(o.kind) || checked(n.kind)) && (!checked(n.kind) || n.status != 'done' || (o.status == 'done' && checked(o.kind))));
+    }
+    // Set by the server when work is sent for review, kept when it is approved, cleared when it goes back.
+    function sentTimeOk() {
+      let n = request.resource.data;
+      let o = resource.data;
+      return n.sentAt == (n.status == 'review' ? (o.status == 'review' ? o.sentAt : request.time) : n.status == 'done' ? o.sentAt : null);
+    }
+    function talkCounts() { return !changed().hasAny(['comments']) || request.resource.data.comments == resource.data.comments + 1; }
+    function doneTimeOk() { return finishTime(request.resource.data.status == 'done', resource.data.status == 'done'); }
+    function reassigned() { return changed().hasAny(['assigneeId', 'assigneeName', 'assigneeManagerId']); }
+    function countsComment() { return changed().hasOnly(['comments']) && request.resource.data.comments == resource.data.comments + 1; }
+    function newTask(t) {
+      return t.createdBy == uid() && t.createdByName == me().name && t.status == 'todo'
+        && t.createdAt == request.time && t.completedAt == null && t.comments == 0
+        && t.sentAt == null && t.postedOn == '' && t.liveLink == '';
+    }
+    function taskShape(t) {
+      return t.keys().hasOnly(['projectId', 'projectName', 'title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId',
+             'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink'])
+        && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
+        && t.kind in workKinds() && (t.platform == '' || t.platform in platforms())
+        && text(t.title, 2, 160) && text(t.details, 0, 3000) && day(t.dueDate)
+        && t.status in ['todo', 'doing', 'changes', 'review', 'done'] && t.priority in ['urgent', 'high', 'normal', 'low']
+        && t.steps is list && t.steps.size() <= 30;
+    }
+    function validTask(pid, tid, t) {
+      return taskShape(t) && t.projectId == pid && t.projectName is string
+        && indexMatches(getAfter(projectPath(pid)).data.tasks[tid], t);
+    }
+    function realPerson(t) {
+      let a = userDoc(t.assigneeId);
+      return a.active == true && t.assigneeName == a.name && t.assigneeManagerId == a.managerId;
+    }
+    // New assignees must be active and on the project. Work that stays with someone who has
+    // since left, moved or changed name can still be finished or edited.
+    function assigneeOk(pid, t) {
+      return t.assigneeId in project(pid).memberIds && realPerson(t)
+        // Helpers can add their own work, but not hand work to others.
+        && (t.assigneeId == uid() || me().role == 'management' || isTeam(project(pid)));
+    }
+
+    // ---------- agency work: tasks that are not for a brand ----------
+    // Management gives these to anyone, managers to their own people, everyone to themselves.
+    match /tasks/{tid} {
+      allow read: if isActive() && followsTask(resource.data);
+      allow create: if isActive() && newTask(request.resource.data) && agencyTask(request.resource.data) && mayGive(request.resource.data);
+      allow update: if isActive() && (
+        movesManager(['assigneeManagerId'])
+        || (followsTask(resource.data) && countsComment())
+        || (agencyTask(request.resource.data) && doneTimeOk() && sentTimeOk() && talkCounts() && (!reassigned() || mayGive(request.resource.data))
+            && ((managesAgencyTask() && changed().hasOnly(managerFields())) || (resource.data.assigneeId == uid() && changed().hasOnly(doerFields()))))
+      );
+      allow delete: if isActive() && managesAgencyTask();
+    }
+    function agencyTask(t) { return taskShape(t) && t.projectId == null && t.projectName == ''; }
+    function mayGive(t) { return realPerson(t) && (t.assigneeId == uid() || me().role == 'management' || t.assigneeManagerId == uid()); }
+    function managesAgencyTask() { return resource.data.createdBy == uid() || resource.data.assigneeManagerId == uid() || me().role == 'management'; }
+    function followsTask(t) { return t.assigneeId == uid() || t.assigneeManagerId == uid() || t.createdBy == uid() || me().role == 'management'; }
+
+    // ---------- comments on a task ----------
+    // They stay as a record: nobody can change or remove one.
+    function newComment(path) {
+      let c = request.resource.data;
+      let about = c.get('about', '');
+      return c.keys().hasOnly(['authorId', 'authorName', 'text', 'createdAt', 'about'])
+        // A review comment is only true together with the step it describes.
+        && (about == '' || (about in ['review', 'changes', 'done'] && getAfter(path).data.status == about && get(path).data.status != about))
+        && c.authorId == uid() && c.authorName == me().name && text(c.text, 1, 2000) && c.createdAt == request.time
+        && getAfter(path).data.comments == get(path).data.comments + 1;
+    }
+    match /projects/{pid}/tasks/{tid}/comments/{id} {
+      function path() { return /databases/$(db)/documents/projects/$(pid)/tasks/$(tid); }
+      allow read: if isActive() && (onProject(pid) || get(path()).data.assigneeManagerId == uid());
+      allow create: if isActive() && project(pid).stage == 'active' && onProject(pid) && newComment(path());
+    }
+    match /tasks/{tid}/comments/{id} {
+      function path() { return /databases/$(db)/documents/tasks/$(tid); }
+      allow read: if isActive() && followsTask(get(path()).data);
+      allow create: if isActive() && followsTask(get(path()).data) && newComment(path());
+    }
+    // The permanent log for agency work.
+    match /activity/{id} {
+      allow create: if isActive() && ownLogLine(request.resource.data)
+        && request.resource.data.projectId == null && request.resource.data.projectName == '';
+    }
+    function ownLogLine(a) {
+      return a.keys().hasOnly(['projectId', 'projectName', 'actorId', 'actorName', 'actorManagerId', 'text', 'createdAt'])
+        && a.actorId == uid() && a.actorName == me().name && a.actorManagerId == me().managerId
+        && text(a.text, 2, 300) && a.createdAt == request.time;
+    }
+
+    match /projects/{pid}/updates/{id} {
+      allow read: if isActive() && (me().role == 'management' || isMember(project(pid)));
+      allow create: if isActive() && project(pid).stage == 'active' && isMember(project(pid))
+        && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'authorId', 'authorName', 'authorManagerId', 'text', 'link', 'createdAt'])
+        && request.resource.data.projectId == pid && request.resource.data.projectName == project(pid).name
+        && request.resource.data.authorId == uid() && request.resource.data.authorName == me().name
+        && request.resource.data.authorManagerId == me().managerId
+        && text(request.resource.data.text, 2, 2000) && link(request.resource.data.link)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isActive() && movesManager(['authorManagerId']);
+    }
+
+    // ---------- meeting notes and monthly reports ----------
+    // Everyone on the brand reads them. The brand's team and management write them.
+    function runsBrand(pid) { return me().role == 'management' || isTeam(project(pid)); }
+    match /projects/{pid}/meetings/{id} {
+      allow read: if isActive() && onProject(pid);
+      allow create: if isActive() && project(pid).stage == 'active' && runsBrand(pid) && meeting(request.resource.data)
+        && request.resource.data.authorId == uid() && request.resource.data.authorName == me().name && request.resource.data.createdAt == request.time;
+      allow update: if isActive() && project(pid).stage == 'active' && runsBrand(pid) && meeting(request.resource.data)
+        && !changed().hasAny(['authorId', 'authorName', 'createdAt']);
+      allow delete: if isActive() && project(pid).stage == 'active'
+        && (me().role == 'management' || isOwner(project(pid)) || (resource.data.authorId == uid() && isTeam(project(pid))));
+    }
+    function meeting(d) {
+      return d.keys().hasOnly(['day', 'team', 'client', 'notes', 'decided', 'steps', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && day(d.day) && d.team is list && d.team.size() <= 40 && text(d.client, 0, 300) && text(d.notes, 2, 5000) && text(d.decided, 0, 3000)
+        && d.steps is list && d.steps.size() <= 20 && d.updatedAt == request.time;
+    }
+    // One report for each month. The id is the month, like 2026-12.
+    match /projects/{pid}/reports/{month} {
+      allow read: if isActive() && onProject(pid);
+      allow create, update: if isActive() && runsBrand(pid) && month.matches('20[0-9]{2}-(0[1-9]|1[0-2])') && report(request.resource.data);
+    }
+    function report(d) {
+      return d.keys().hasOnly(['summary', 'next', 'results', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && text(d.summary, 0, 4000) && text(d.next, 0, 4000) && d.updatedBy == uid() && d.updatedByName == me().name && d.updatedAt == request.time
+        && d.results is map && results(d.results);
+    }
+    // The same list as RESULTS in src/work.ts.
+    function result(m, k) { return m.get(k, 0) is int && m.get(k, 0) >= 0 && m.get(k, 0) <= 2000000000; }
+    function results(m) {
+      return m.keys().hasOnly(['Instagram: Followers', 'Instagram: People reached', 'Instagram: Likes and comments', 'Facebook: Followers', 'Facebook: People reached',
+            'Facebook: Likes and comments', 'YouTube: Subscribers', 'YouTube: Views', 'LinkedIn: Followers', 'LinkedIn: Views', 'Google: Search clicks',
+            'Google: Search views', 'Website: Visitors', 'Ads: People reached', 'Ads: Leads'])
+        && result(m, 'Instagram: Followers') && result(m, 'Instagram: People reached') && result(m, 'Instagram: Likes and comments')
+        && result(m, 'Facebook: Followers') && result(m, 'Facebook: People reached') && result(m, 'Facebook: Likes and comments')
+        && result(m, 'YouTube: Subscribers') && result(m, 'YouTube: Views') && result(m, 'LinkedIn: Followers') && result(m, 'LinkedIn: Views')
+        && result(m, 'Google: Search clicks') && result(m, 'Google: Search views') && result(m, 'Website: Visitors')
+        && result(m, 'Ads: People reached') && result(m, 'Ads: Leads');
+    }
+
+    // A permanent log. Nobody can edit or delete it.
+    match /projects/{pid}/activity/{id} {
+      allow read: if isActive() && (me().role == 'management' || isMember(project(pid)));
+      allow create: if isActive()
+        && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'actorId', 'actorName', 'actorManagerId', 'text', 'createdAt'])
+        && request.resource.data.projectId == pid
+        && request.resource.data.projectName == getAfter(projectPath(pid)).data.name
+        && request.resource.data.actorId == uid() && request.resource.data.actorName == me().name
+        && request.resource.data.actorManagerId == me().managerId
+        && text(request.resource.data.text, 2, 300) && request.resource.data.createdAt == request.time
+        && (me().role == 'management'
+            || isMember(getAfter(projectPath(pid)).data)
+            // Someone declining is not on the project, but the answer itself is logged.
+            || getAfter(/databases/$(db)/documents/projects/$(pid)/requests/$(uid())).data.respondedAt == request.time);
+    }
+
+    // ---------- "everything about one person" views, across projects ----------
+    match /{path=**}/requests/{id} {
+      allow read: if isActive() && (resource.data.toId == uid() || resource.data.fromId == uid()
+        || resource.data.toManagerId == uid() || me().role == 'management');
+    }
+    match /{path=**}/tasks/{id} {
+      allow read: if isActive() && followsTask(resource.data);
+    }
+    match /{path=**}/updates/{id} {
+      allow read: if isActive() && (resource.data.authorId == uid() || resource.data.authorManagerId == uid() || me().role == 'management');
+    }
+    match /{path=**}/activity/{id} {
+      allow read: if isActive() && (resource.data.actorManagerId == uid() || me().role == 'management');
+    }
+  }
+}

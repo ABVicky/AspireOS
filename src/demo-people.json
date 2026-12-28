@@ -1,0 +1,25 @@
+{
+  "password": "sample-only-1234",
+  "people": [
+    ["meera", "Meera Kapoor", "management", null, null, "Managing director"],
+    ["arjun", "Arjun Sethi", "management", null, null, "Operations director"],
+    ["divya", "Divya Menon", "manager", "design", null, "Design manager"],
+    ["sameer", "Sameer Khan", "manager", "social", null, "Social media manager"],
+    ["nikhil", "Nikhil Rao", "manager", "web", null, "Web development manager"],
+    ["priya", "Priya Nair", "manager", "performance", null, "Performance marketing manager"],
+    ["rohan", "Rohan Gupta", "employee", "performance", "priya", "Campaign executive"],
+    ["isha", "Isha Verma", "employee", "social", "sameer", "Community executive"],
+    ["fatima", "Fatima Sheikh", "employee", "hr", null, "HR executive"],
+    ["kabir", "Kabir Das", "employee", "seo", null, "SEO specialist"],
+    ["tara", "Tara Joshi", "employee", "seo", null, "Content and SEO writer"],
+    ["ananya", "Ananya Iyer", "employee", "design", "divya", "Graphic designer"],
+    ["vivek", "Vivek Pillai", "employee", "design", "divya", "Motion designer"],
+    ["leena", "Leena Shah", "employee", "design", "divya", "UI designer"],
+    ["zoya", "Zoya Ali", "employee", "social", "sameer", "Content creator"],
+    ["harsh", "Harsh Patel", "employee", "social", "sameer", "Social media executive"],
+    ["dev", "Dev Malhotra", "employee", "web", "nikhil", "Front-end developer"],
+    ["sara", "Sara Thomas", "employee", "web", "nikhil", "Full-stack developer"],
+    ["karan", "Karan Bose", "employee", "performance", "priya", "Ads specialist"],
+    ["neha", "Neha Reddy", "employee", "performance", "priya", "Marketing analyst"]
+  ]
+}

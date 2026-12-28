@@ -1,0 +1,459 @@
+import { readFileSync } from 'node:fs';
+import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Firestore } from 'firebase/firestore';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import * as data from '../src/data';
+import { CHECKED, OUTPUTS, PLANS, PLATFORMS, POSTS, RESULTS, resultKey, SERVICES, USUAL, WORK, workOf } from '../src/work';
+import { OPEN } from '../src/lib';
+import type { JoinRequest, Meeting, Person, Project, Status, Task } from '../src/types';
+// @ts-expect-error plain JS helper
+import { seedPeople } from '../scripts/seed.mjs';
+
+let env: RulesTestEnvironment;
+const brand = { name: 'Test brand', brief: 'A brief that is long enough.', briefLink: '', services: ['SEO'], platforms: ['Instagram'], monthly: { stories: 4, reels: 2 } as Record<string, number>, dueDate: '2030-01-01' };
+const client = { contactName: 'A', phone: '1', email: 'a@b.c' };
+const task = { title: 'Do it', details: '', dueDate: '2029-12-01', priority: 'normal' as const, kind: '', platform: '' };
+
+const as = (id: string, verified = true, email = `${id}@example.com`) => env.authenticatedContext(id, { email, email_verified: verified }).firestore() as unknown as Firestore;
+async function admin<T>(fn: (db: Firestore) => Promise<T>) { let out: T; await env.withSecurityRulesDisabled(async (c) => { out = await fn(c.firestore() as unknown as Firestore); }); return out!; }
+const person = (id: string) => admin(async (db) => ({ id, ...(await getDoc(doc(db, 'users', id))).data() }) as Person);
+const project = (id: string) => admin(async (db) => ({ id, ...(await getDoc(doc(db, 'projects', id))).data() }) as Project);
+const req = (pid: string, to: string) => admin(async (db) => ({ id: to, ...(await getDoc(doc(db, 'projects', pid, 'requests', to))).data() }) as JoinRequest);
+const taskOf = (pid: string, id: string) => admin(async (db) => ({ id, ...(await getDoc(doc(db, 'projects', pid, 'tasks', id))).data() }) as Task);
+const ask = async (from: string, pid: string, to: string) => data.sendRequest(as(from), await person(from), await project(pid), await person(to), '');
+const put = async (from: string, pid: string, to: string, own = false) => data.assign(as(from), await person(from), await project(pid), await person(to), own);
+const start = async (who: string, manager: string, f = brand) => data.addBrand(as(who), await person(who), f, client, await person(manager));
+const accept = async (who: string, pid: string) => data.acceptRequest(as(who), await person(who), await req(pid, who));
+const add = async (who: string, pid: string, to: string) => data.addTask(as(who), await person(who), await project(pid), { ...task, assigneeId: to }, await person(to));
+const give = async (who: string, to: string) => data.addTask(as(who), await person(who), null, { ...task, assigneeId: to }, await person(to));
+const loose = (id: string) => admin(async (db) => ({ id, ...(await getDoc(doc(db, 'tasks', id))).data() }) as Task);
+const status = async (who: string, pid: string, tid: string, s: Status, words = '') => data.setTaskStatus(as(who), await person(who), await taskOf(pid, tid), s, words);
+
+/** Added by Meera, managed by Sameer, with Zoya (his employee) and Ananya (helper from Design). */
+async function live() {
+  const id = await start('meera', 'sameer');
+  await put('sameer', id, 'zoya');
+  await ask('zoya', id, 'ananya'); await accept('ananya', id);
+  return id;
+}
+
+beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-rules', firestore: { host: '127.0.0.1', port: 8080, rules: readFileSync(process.env.RULES ?? 'firestore.rules', 'utf8') } }); });
+beforeEach(async () => { await env.clearFirestore(); await admin(seedPeople); });
+afterAll(() => env.cleanup());
+
+describe('the full workflow', () => {
+  test('from a new brand to finished work', async () => {
+    const id = await live();
+    let p = await project(id);
+    expect(p.stage).toBe('active');
+    expect(p.ownerIds).toEqual(['sameer']);
+    expect(Object.fromEntries(Object.entries(p.members).map(([k, v]) => [k, v.kind]))).toEqual({ sameer: 'owner', zoya: 'employee', ananya: 'helper' });
+    const t = await yes(add('zoya', id, 'ananya'));
+    await yes(status('ananya', id, t, 'done'));
+    await yes(data.postUpdate(as('ananya'), await person('ananya'), p, 'Done it', 'https://drive.google.com/x'));
+    p = await project(id);
+    expect(p.tasks[t].s).toBe('done');
+    await yes(data.setCompleted(as('sameer'), await person('sameer'), p, true));
+    await no(add('zoya', id, 'zoya'));
+    await yes(data.setCompleted(as('meera'), await person('meera'), await project(id), false));
+  });
+  test('people are told when they are put on a brand', async () => {
+    const id = await start('meera', 'sameer'); const r = await req(id, 'sameer');
+    expect([r.status, r.kind, r.seen, r.fromName]).toEqual(['assigned', 'own', false, 'Meera Kapoor']);
+    await no(data.markSeen(as('zoya'), r)); await yes(data.markSeen(as('sameer'), r));
+  });
+  test('management adds a second manager, even someone already on the brand', async () => {
+    const id = await live();
+    await yes(put('arjun', id, 'divya', true)); await ask('sameer', id, 'kabir'); await accept('kabir', id); await yes(put('meera', id, 'kabir', true)); // SEO has no manager
+    const p = await project(id); expect(p.ownerIds).toEqual(['sameer', 'divya', 'kabir']); expect(p.members.kabir.kind).toBe('owner'); expect(p.memberIds.length).toBe(5);
+  });
+  test('decline, then ask again', async () => {
+    const id = await live(); await ask('zoya', id, 'vivek');
+    await yes(data.declineRequest(as('vivek'), await person('vivek'), await req(id, 'vivek'), 'Full this month'));
+    await yes(ask('zoya', id, 'vivek')); await yes(accept('vivek', id));
+  });
+  test('management corrects a brand, and its tasks follow the new name', async () => {
+    const id = await live(); const t = await add('sameer', id, 'zoya'); await ask('zoya', id, 'vivek');
+    await yes(data.editBrand(as('meera'), await person('meera'), await project(id), { ...brand, name: 'Better name', monthly: { reels: 9 } }, client));
+    expect((await taskOf(id, t)).projectName).toBe('Better name'); expect((await req(id, 'vivek')).projectName).toBe('Better name'); expect((await project(id)).monthly).toEqual({ reels: 9 });
+    await yes(status('zoya', id, t, 'done')); await yes(accept('vivek', id));
+    await no(data.editBrand(as('sameer'), await person('sameer'), await project(id), brand, client));
+  });
+});
+
+describe('who can add a brand and choose people', () => {
+  test('only management adds brands, and only gives them to managers or people without one', async () => {
+    for (const w of ['sameer', 'zoya', 'fatima']) await no(start(w, 'sameer'));
+    for (const m of ['zoya', 'arjun']) await no(start('meera', m));
+    await yes(start('meera', 'kabir'));
+  });
+  test('amounts for the month must make sense', async () => {
+    for (const monthly of [{ reels: -1 }, { reels: 99 }, { reels: 1.5 }, { money: 5 }, { reels: 'x' }]) await no(start('meera', 'sameer', { ...brand, monthly: monthly as never }));
+  });
+  test('a manager puts only their own people on, and nobody else can', async () => {
+    const id = await live();
+    await no(put('sameer', id, 'karan')); await no(put('sameer', id, 'sameer')); await no(put('sameer', id, 'zoya')); // another team, themselves, already on it
+    await no(put('zoya', id, 'harsh')); await no(put('priya', id, 'karan')); await no(put('ananya', id, 'vivek')); await no(put('meera', id, 'harsh')); // not the brand's manager
+    await no(put('sameer', id, 'divya', true)); await no(put('sameer', id, 'harsh', true)); await no(put('meera', id, 'harsh', true)); // only management makes managers, from managers
+    await yes(put('sameer', id, 'harsh'));
+  });
+  test('nobody is put on a brand without being told, or told without being put on it', async () => {
+    const id = await live(); const h = await person('harsh'), db = as('sameer'), line = { name: h.name, departmentId: h.departmentId, kind: 'employee', joinedAt: serverTimestamp() };
+    await no(updateDoc(doc(db, 'projects', id), { memberIds: ['sameer', 'zoya', 'ananya', 'harsh'], 'members.harsh': line, updatedAt: serverTimestamp() }));
+    const good = await req(id, 'zoya'); const { id: _, ...r } = good;
+    await no(setDoc(doc(db, 'projects', id, 'requests', 'harsh'), { ...r, toId: 'harsh', toName: h.name, createdAt: serverTimestamp(), respondedAt: serverTimestamp() }));
+  });
+  test('someone already asked can be put on instead', async () => {
+    const id = await live(); await ask('zoya', id, 'harsh'); await yes(put('sameer', id, 'harsh')); await no(accept('harsh', id));
+  });
+});
+
+describe('requests', () => {
+  test('helpers and outsiders cannot ask people to join', async () => {
+    const id = await live();
+    await no(ask('ananya', id, 'vivek'));
+    await no(ask('karan', id, 'vivek'));
+    await no(ask('rohan', id, 'vivek'));
+  });
+  test('only the person asked can accept', async () => {
+    const id = await live(); await ask('zoya', id, 'vivek');
+    await no(data.acceptRequest(as('ananya'), await person('ananya'), await req(id, 'vivek')));
+    await no(updateDoc(doc(as('zoya'), 'projects', id, 'requests', 'vivek'), { status: 'accepted', respondedAt: serverTimestamp() }));
+  });
+  test('cannot join without a request, or claim a bigger role than offered', async () => {
+    const id = await live();
+    await no(updateDoc(doc(as('karan'), 'projects', id), { memberIds: ['sameer', 'zoya', 'ananya', 'karan'] }));
+    await ask('zoya', id, 'vivek');
+    const r = await req(id, 'vivek');
+    await no(data.acceptRequest(as('vivek'), await person('vivek'), { ...r, kind: 'own' }));
+    await no(data.acceptRequest(as('vivek'), await person('vivek'), { ...r, kind: 'employee' }));
+  });
+  test('no duplicate request, and a cancelled one cannot be accepted', async () => {
+    const id = await live(); await ask('zoya', id, 'vivek');
+    await no(ask('sameer', id, 'vivek'));
+    await yes(data.cancelRequest(as('sameer'), await req(id, 'vivek')));
+    await no(accept('vivek', id));
+    await no(ask('sameer', id, 'zoya')); // already on it
+  });
+});
+
+describe('privacy', () => {
+  test('outsiders cannot open a brand, but its people and management can', async () => {
+    const id = await live();
+    for (const w of ['karan', 'divya', 'isha', 'rohan']) await no(getDoc(doc(as(w), 'projects', id)));
+    for (const w of ['meera', 'arjun', 'sameer', 'ananya']) await yes(getDoc(doc(as(w), 'projects', id)));
+    await no(getDocs(collection(as('karan'), 'projects')));
+  });
+  test('client contacts are for management and the brand manager', async () => {
+    const id = await live();
+    const c = (w: string) => getDoc(doc(as(w), 'projects', id, 'private', 'client'));
+    for (const w of ['meera', 'arjun', 'sameer']) await yes(c(w));
+    for (const w of ['zoya', 'ananya', 'divya', 'isha']) await no(c(w));
+  });
+  test('a manager sees their own people, not others', async () => {
+    const id = await live(); await add('zoya', id, 'ananya');
+    const tasks = (w: string, f: string, v: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where(f, '==', v)));
+    expect((await yes(tasks('divya', 'assigneeManagerId', 'divya'))).size).toBe(1);
+    await no(tasks('divya', 'assigneeManagerId', 'sameer'));
+    await no(tasks('divya', 'assigneeId', 'zoya'));
+    await no(getDocs(collection(as('divya'), 'projects', id, 'tasks')));
+    await yes(getDocs(query(collectionGroup(as('divya'), 'requests'), where('toManagerId', '==', 'divya'))));
+    await yes(getDocs(query(collectionGroup(as('divya'), 'updates'), where('authorManagerId', '==', 'divya'), where('authorId', '==', 'ananya'))));
+    await yes(getDocs(query(collectionGroup(as('divya'), 'activity'), where('actorManagerId', '==', 'divya'))));
+    await no(getDocs(collectionGroup(as('divya'), 'activity')));
+    await yes(getDocs(collectionGroup(as('meera'), 'activity')));
+  });
+  test('removed people lose access', async () => {
+    const id = await live();
+    await no(data.removeMember(as('zoya'), await person('zoya'), await project(id), 'ananya'));
+    await yes(data.removeMember(as('sameer'), await person('sameer'), await project(id), 'ananya'));
+    await no(getDoc(doc(as('ananya'), 'projects', id)));
+    await yes(ask('sameer', id, 'ananya'));
+  });
+  test('owners cannot remove owners; management can, but never the last one', async () => {
+    const id = await live();
+    await no(data.removeMember(as('meera'), await person('meera'), await project(id), 'sameer'));
+    await put('meera', id, 'divya', true);
+    await no(data.removeMember(as('sameer'), await person('sameer'), await project(id), 'sameer'));
+    await yes(data.removeMember(as('meera'), await person('meera'), await project(id), 'sameer'));
+    expect((await project(id)).ownerIds).toEqual(['divya']);
+  });
+});
+
+describe('tasks', () => {
+  test('tasks go only to people on the project', async () => {
+    const id = await live();
+    await no(add('sameer', id, 'karan')); await no(add('karan', id, 'karan'));
+  });
+  test('status changes: assignee, creator and owner only', async () => {
+    const id = await live(); const t = await add('sameer', id, 'zoya');
+    await no(status('ananya', id, t, 'done'));
+    await yes(status('zoya', id, t, 'doing'));
+    const x = await taskOf(id, t);
+    await no(data.editTask(as('zoya'), await person('zoya'), x, { ...task, title: 'Easier', assigneeId: 'zoya' }, await person('zoya')));
+    await yes(data.editTask(as('sameer'), await person('sameer'), x, { ...task, assigneeId: 'ananya' }, await person('ananya')));
+  });
+  test('the project index cannot be faked', async () => {
+    const id = await live(); const t = await add('sameer', id, 'zoya');
+    await no(updateDoc(doc(as('zoya'), 'projects', id), { [`tasks.${t}`]: { s: 'done', d: task.dueDate, a: 'zoya', k: '', p: '' }, lastTaskId: t }));
+    await no(updateDoc(doc(as('zoya'), 'projects', id, 'tasks', t), { status: 'done', completedAt: serverTimestamp() }));
+    await no(updateDoc(doc(as('zoya'), 'projects', id), { 'tasks.fake': { s: 'done', d: task.dueDate, a: 'zoya', k: '', p: '' }, lastTaskId: 'fake' }));
+  });
+  test('delete: owner or creator', async () => {
+    const id = await live(); const t = await add('sameer', id, 'zoya');
+    await no(data.deleteTask(as('zoya'), await person('zoya'), await taskOf(id, t)));
+    await yes(data.deleteTask(as('sameer'), await person('sameer'), await taskOf(id, t)));
+    expect((await project(id)).tasks).toEqual({});
+  });
+});
+
+describe('accounts', () => {
+  const invite = { name: 'New Person', email: 'new@example.com', role: 'employee' as const, departmentId: 'design', managerId: 'divya', jobTitle: 'Designer', active: true };
+  test('only invited, verified people get in, exactly as invited', async () => {
+    await no(data.invitePerson(as('divya'), invite)); await yes(data.invitePerson(as('meera'), invite));
+    const N = 'new@example.com';
+    await no(data.claimInvite(as('n1', false, N), 'n1', invite));
+    await no(data.claimInvite(as('n2', true, 'other@example.com'), 'n2', { ...invite, email: 'other@example.com' }));
+    await no(data.claimInvite(as('n1', true, N), 'n1', { ...invite, role: 'management', departmentId: null, managerId: null }));
+    await yes(data.claimInvite(as('n1', true, N), 'n1', invite));
+    await yes(getDocs(collection(as('n1', true, N), 'users')));
+  });
+  test('nobody promotes themselves, and switched-off people are locked out', async () => {
+    for (const w of ['zoya', 'sameer']) await no(updateDoc(doc(as(w), 'users', w), { role: 'management' }));
+    await no(updateDoc(doc(as('meera'), 'users', 'meera'), { active: false }));
+    await yes(data.updatePerson(as('meera'), await person('zoya'), { ...(({ id: _, ...f }) => f)(await person('zoya')), active: false }));
+    await no(getDocs(collection(as('zoya'), 'users')));
+    await no(getDocs(query(collection(as('zoya'), 'projects'), where('memberIds', 'array-contains', 'zoya'))));
+  });
+  test('changing manager moves what the new manager can see', async () => {
+    const id = await live(); await add('zoya', id, 'ananya');
+    const { id: _, ...f } = await person('ananya');
+    await yes(data.updatePerson(as('meera'), await person('ananya'), { ...f, departmentId: 'web', managerId: 'nikhil' }));
+    const r = await getDocs(query(collectionGroup(as('nikhil'), 'tasks'), where('assigneeManagerId', '==', 'nikhil')));
+    expect(r.size).toBe(1);
+  });
+  test('signed-out and unverified people see nothing; logs cannot be changed', async () => {
+    const id = await live();
+    await no(getDocs(collection(env.unauthenticatedContext().firestore() as unknown as Firestore, 'users')));
+    await no(getDocs(collection(as('meera', false), 'users')));
+    const a = await admin((db) => getDocs(collection(db, 'projects', id, 'activity')));
+    await no(deleteDoc(doc(as('meera'), 'projects', id, 'activity', a.docs[0].id)));
+    await no(setDoc(doc(as('zoya'), 'projects', id, 'activity', 'x'), { ...a.docs[0].data(), actorId: 'meera', createdAt: serverTimestamp() }));
+  });
+});
+
+// Each of these was a real gap found by the security review.
+describe('gaps found in review stay closed', () => {
+  test('an invitation works once', async () => {
+    const i = { name: 'New Person', email: 'new@example.com', role: 'employee' as const, departmentId: 'design', managerId: 'divya', jobTitle: '', active: true };
+    await data.invitePerson(as('meera'), i);
+    await no(setDoc(doc(as('n1', true, i.email), 'users', 'n1'), { ...i, createdAt: serverTimestamp() }));
+    await yes(data.claimInvite(as('n1', true, i.email), 'n1', i));
+    await no(data.claimInvite(as('n2', true, i.email), 'n2', i));
+  });
+  test('times come from the server, so nobody can break lists or backdate work', async () => {
+    const id = await live(); const p = (w: string) => doc(as(w), 'projects', id);
+    for (const bad of ['boom', new Date(0)]) await no(updateDoc(p('ananya'), { lastTaskId: 'none', updatedAt: bad }));
+    await no(updateDoc(p('sameer'), { stage: 'completed', completedAt: new Date(0), updatedAt: serverTimestamp() }));
+    const t = await add('sameer', id, 'zoya'); const z = as('zoya'); const b = writeBatch(z);
+    b.update(doc(z, 'projects', id, 'tasks', t), { status: 'done', completedAt: 'x' });
+    b.update(doc(z, 'projects', id), { [`tasks.${t}`]: { s: 'done', d: task.dueDate, a: 'zoya', k: '', p: '' }, lastTaskId: t, updatedAt: serverTimestamp() });
+    await no(b.commit());
+    await no(updateDoc(doc(as('zoya'), 'projects', id, 'tasks', t), { completedAt: serverTimestamp() }));
+    await yes(status('zoya', id, t, 'done'));
+    await yes(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, title: 'Renamed', assigneeId: 'zoya' }, await person('zoya')));
+    await yes(status('zoya', id, t, 'todo'));
+  });
+  test('names on tasks cannot be forged', async () => {
+    const id = await live(); const z = await person('zoya'), pr = await project(id);
+    await no(data.addTask(as('zoya'), { ...z, name: 'Meera Kapoor' }, pr, { ...task, assigneeId: 'zoya' }, z));
+    await no(data.addTask(as('zoya'), z, { ...pr, name: 'Other project' }, { ...task, assigneeId: 'zoya' }, z));
+  });
+  test('a member who was also made a manager can be removed by management only', async () => {
+    const id = await live(); await ask('sameer', id, 'kabir'); await accept('kabir', id); await put('meera', id, 'kabir', true);
+    await no(data.removeMember(as('sameer'), await person('sameer'), await project(id), 'kabir'));
+    await yes(data.removeMember(as('meera'), await person('meera'), await project(id), 'kabir')); await no(getDoc(doc(as('kabir'), 'projects', id)));
+  });
+  test('removed people cannot keep writing to the log', async () => {
+    const id = await live(); const pr = await project(id), a = await person('ananya');
+    await data.removeMember(as('sameer'), await person('sameer'), pr, 'ananya');
+    await no(setDoc(doc(as('ananya'), 'projects', id, 'activity', 'x'), { projectId: id, projectName: pr.name, actorId: 'ananya', actorName: a.name, actorManagerId: a.managerId, text: 'still here', createdAt: serverTimestamp() }));
+  });
+  test('work survives a rename, a removal and a leaver', async () => {
+    const id = await live(); const t = await add('sameer', id, 'zoya'), u = await add('sameer', id, 'ananya');
+    const { id: _, ...z } = await person('zoya');
+    await yes(data.updatePerson(as('meera'), await person('zoya'), { ...z, name: 'Zoya A Khan' }));
+    await yes(status('zoya', id, t, 'doing')); await yes(status('sameer', id, t, 'todo'));
+    await yes(status('ananya', id, u, 'done'));
+    await yes(data.removeMember(as('sameer'), await person('sameer'), await project(id), 'ananya'));
+    await yes(status('sameer', id, u, 'todo'));
+    await no(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, assigneeId: 'ananya' }, await person('ananya')));
+    await ask('sameer', id, 'karan');
+    const { id: _k, ...k } = await person('karan');
+    await yes(data.updatePerson(as('meera'), await person('karan'), { ...k, active: false }));
+    expect((await req(id, 'karan')).status).toBe('cancelled');
+    const { id: _z, ...z2 } = await person('zoya');
+    await yes(data.updatePerson(as('meera'), await person('zoya'), { ...z2, active: false }));
+    await yes(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, title: 'Renamed', assigneeId: 'zoya' }, await person('zoya')));
+    await yes(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, assigneeId: 'sameer' }, await person('sameer')));
+    await no(add('sameer', id, 'zoya'));
+  });
+  test('completing a project cancels unanswered requests', async () => {
+    const id = await live(); await ask('zoya', id, 'vivek');
+    await yes(data.setCompleted(as('sameer'), await person('sameer'), await project(id), true, [await req(id, 'vivek')]));
+    await no(accept('vivek', id));
+  });
+  test('checklists, priority and dates: who can change what', async () => {
+    const id = await live(); const t = await add('sameer', id, 'zoya'); const steps = [{ id: 'a', t: 'First', d: true }];
+    await yes(data.setSteps(as('zoya'), await taskOf(id, t), steps)); await yes(data.setSteps(as('sameer'), await taskOf(id, t), []));
+    await no(data.setSteps(as('ananya'), await taskOf(id, t), steps)); await no(data.setSteps(as('karan'), await taskOf(id, t), steps));
+    await no(data.setSteps(as('zoya'), await taskOf(id, t), Array.from({ length: 31 }, (_, i) => ({ id: `${i}`, t: 'x', d: false }))));
+    await no(updateDoc(doc(as('zoya'), 'projects', id, 'tasks', t), { priority: 'low' })); await no(updateDoc(doc(as('zoya'), 'projects', id, 'tasks', t), { steps: 'x' }));
+    await no(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, assigneeId: 'zoya', priority: 'now' as never }, await person('zoya')));
+    await yes(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, assigneeId: 'zoya', priority: 'urgent' }, await person('zoya')));
+    await no(updateDoc(doc(as('sameer'), 'projects', id, 'tasks', t), { projectName: 'Someone else' }));
+  });
+  test('comments: the project and management write, only they and the manager read, nobody rewrites', async () => {
+    const id = await live(); const t = await add('sameer', id, 'ananya'); const say = async (w: string) => data.addComment(as(w), await person(w), await taskOf(id, t), 'Hello');
+    const read = (w: string) => getDocs(collection(as(w), 'projects', id, 'tasks', t, 'comments'));
+    await yes(say('ananya')); await yes(say('zoya')); await yes(say('meera')); await no(say('karan')); await no(say('divya')); await no(say('rohan'));
+    expect((await taskOf(id, t)).comments).toBe(3);
+    expect((await yes(read('divya'))).size).toBe(3); await yes(read('ananya')); await no(read('karan')); await no(read('rohan')); await no(read('priya'));
+    const z = as('zoya'), first = (await read('zoya')).docs[0].ref;
+    await no(updateDoc(first, { text: 'Changed' })); await no(deleteDoc(first));
+    await no(setDoc(doc(collection(z, 'projects', id, 'tasks', t, 'comments')), { authorId: 'zoya', authorName: 'Zoya Ali', text: 'Uncounted', createdAt: serverTimestamp() }));
+    await no(data.addComment(z, { ...(await person('zoya')), name: 'Meera Kapoor' }, await taskOf(id, t), 'Forged'));
+    await no(updateDoc(doc(z, 'projects', id, 'tasks', t), { comments: 99 }));
+    await yes(status('ananya', id, t, 'done')); await yes(data.setCompleted(as('sameer'), await person('sameer'), await project(id), true)); await no(say('zoya'));
+  });
+  test('management can list every open task, others cannot', async () => {
+    const id = await live(); await add('sameer', id, 'zoya'); const all = (w: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where('status', 'in', OPEN)));
+    expect((await yes(all('meera'))).size).toBe(1); await no(all('sameer')); await no(all('zoya'));
+  });
+  test('giving agency work: management to anyone, managers to their people, employees to themselves', async () => {
+    await yes(give('meera', 'zoya')); await yes(give('meera', 'sameer')); await yes(give('meera', 'meera')); await yes(give('sameer', 'zoya')); await yes(give('zoya', 'zoya'));
+    await no(give('sameer', 'ananya')); await no(give('sameer', 'divya')); await no(give('zoya', 'harsh')); await no(give('zoya', 'sameer')); await no(give('zoya', 'meera'));
+  });
+  test('agency work: who can see and change it', async () => {
+    const id = await give('meera', 'zoya'); const t = () => loose(id); const see = (w: string) => getDoc(doc(as(w), 'tasks', id));
+    for (const w of ['zoya', 'sameer', 'meera', 'arjun']) await yes(see(w)); for (const w of ['harsh', 'divya', 'rohan']) await no(see(w));
+    const to = async (w: string, f: object, who = 'zoya') => data.editTask(as(w), await person(w), await t(), { ...task, assigneeId: 'zoya', ...f }, await person(who));
+    await no(to('zoya', { dueDate: '2030-02-02' })); await no(to('harsh', { title: 'Mine now' })); await yes(to('sameer', { dueDate: '2030-02-02' })); await yes(to('arjun', { priority: 'high' }));
+    await no(to('sameer', { assigneeId: 'divya' }, 'divya')); await yes(to('sameer', { assigneeId: 'harsh' }, 'harsh')); await no(see('zoya')); await yes(to('meera', {}));
+    await yes(data.setTaskStatus(as('zoya'), await person('zoya'), await t(), 'done')); await no(data.setTaskStatus(as('harsh'), await person('harsh'), await t(), 'todo'));
+    await yes(data.setSteps(as('zoya'), await t(), [{ id: 'a', t: 'x', d: false }]));
+    await yes(data.addComment(as('zoya'), await person('zoya'), await t(), 'Hi')); await yes(data.addComment(as('sameer'), await person('sameer'), await t(), 'Hi')); await no(data.addComment(as('harsh'), await person('harsh'), await t(), 'Hi'));
+    await yes(getDocs(collection(as('zoya'), 'tasks', id, 'comments'))); await no(getDocs(collection(as('harsh'), 'tasks', id, 'comments')));
+    await no(updateDoc(doc(as('zoya'), 'tasks', id), { projectId: 'x' })); await no(updateDoc(doc(as('zoya'), 'tasks', id), { createdBy: 'zoya' }));
+    await no(data.deleteTask(as('zoya'), await person('zoya'), await t())); await yes(data.deleteTask(as('meera'), await person('meera'), await t()));
+    const own = await give('zoya', 'zoya'); await yes(data.editTask(as('zoya'), await person('zoya'), await loose(own), { ...task, title: 'Changed', assigneeId: 'zoya' }, await person('zoya'))); await yes(data.deleteTask(as('zoya'), await person('zoya'), await loose(own)));
+  });
+  test('management gives tasks on any brand; helpers only to themselves', async () => {
+    const id = await live(); const t = await yes(add('meera', id, 'zoya')); await no(add('meera', id, 'karan'));
+    await yes(data.editTask(as('arjun'), await person('arjun'), await taskOf(id, t), { ...task, priority: 'high', assigneeId: 'sameer' }, await person('sameer'))); await yes(status('sameer', id, t, 'doing'));
+    const h = await yes(add('ananya', id, 'ananya')); await no(add('ananya', id, 'zoya'));
+    await no(data.editTask(as('ananya'), await person('ananya'), await taskOf(id, h), { ...task, assigneeId: 'zoya' }, await person('zoya')));
+    await yes(data.deleteTask(as('meera'), await person('meera'), await taskOf(id, t))); await no(add('rohan', id, 'zoya'));
+    const by = (w: string, v: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where('createdBy', '==', v)));
+    expect((await yes(by('ananya', 'ananya'))).size).toBe(1); await no(by('zoya', 'ananya'));
+  });
+  test('the agency log cannot be forged or changed', async () => {
+    const line = { projectId: null, projectName: '', actorId: 'zoya', actorName: 'Zoya Ali', actorManagerId: 'sameer', text: 'did a thing', createdAt: serverTimestamp() };
+    const ref = doc(as('zoya'), 'activity', 'x'); await yes(setDoc(ref, line)); await no(updateDoc(ref, { text: 'other' })); await no(deleteDoc(ref));
+    await no(setDoc(doc(as('zoya'), 'activity', 'y'), { ...line, actorId: 'meera' })); await no(getDoc(doc(as('harsh'), 'activity', 'x')));
+    expect((await yes(getDocs(query(collectionGroup(as('sameer'), 'activity'), where('actorManagerId', '==', 'sameer'))))).size).toBe(1);
+  });
+  test('people set only their own picture; management can only remove one', async () => {
+    const pic = 'data:image/jpeg;base64,/9j/4AAQ+w=='; const mine = (who: string, id: string, photo: unknown) => updateDoc(doc(as(who), 'users', id), { photo });
+    await yes(data.setPhoto(as('zoya'), 'zoya', pic)); await no(mine('harsh', 'zoya', pic)); await no(mine('meera', 'zoya', pic + 'AA'));
+    for (const bad of ['https://example.com/a.jpg', 'data:image/svg+xml;base64,AAAA', 5, 'data:image/jpeg;base64,' + 'A'.repeat(40000)]) await no(mine('zoya', 'zoya', bad));
+    await no(updateDoc(doc(as('zoya'), 'users', 'zoya'), { photo: '', jobTitle: 'Boss' })); await no(updateDoc(doc(as('zoya'), 'users', 'zoya'), { role: 'management' }));
+    const z = await person('zoya'); await yes(updateDoc(doc(as('meera'), 'users', 'zoya'), { jobTitle: z.jobTitle })); await yes(mine('meera', 'zoya', ''));
+  });
+  test('every service, platform and type of work in the app is allowed, and nothing else', async () => {
+    await yes(start('meera', 'sameer', { ...brand, services: SERVICES, platforms: PLATFORMS, monthly: Object.fromEntries(OUTPUTS.map((o) => [o.id, 31])) }));
+    for (const u of Object.values(USUAL)) for (const k of Object.keys(u)) expect(OUTPUTS.map((o) => o.id)).toContain(k);
+    for (const o of OUTPUTS) { expect(o.kinds).toContain(o.make[0]); for (const k of o.kinds) expect(workOf(k), k).toBeTruthy(); }
+    await no(start('meera', 'sameer', { ...brand, platforms: ['MySpace'] })); await no(start('meera', 'sameer', { ...brand, services: ['Printing'] }));
+    const me = await person('zoya'), make = (kind: string, platform = '', list?: string[]) => data.addTask(as('zoya'), me, null, { ...task, assigneeId: 'zoya', kind, platform }, me, list);
+    for (const w of WORK) await yes(make(w.id, w.on, w.steps));
+    for (const x of PLATFORMS) await yes(make('', x));
+    await no(make('invoice')); await no(make('reel', 'MySpace'));
+    for (const [title, kind, on] of Object.values(PLANS).flat()) { expect(workOf(kind), title).toBeTruthy(); expect(['', ...PLATFORMS]).toContain(on); }
+  });
+  test('money cannot be saved with a brand', async () => {
+    await no(data.addBrand(as('meera'), await person('meera'), brand, { ...client, value: '100' } as typeof client, await person('sameer')));
+    await no(start('meera', 'sameer', { ...brand, price: '100' } as typeof brand));
+  });
+  test('the person doing a task cannot change its type or platform', async () => {
+    const id = await live(), t = await add('sameer', id, 'zoya'), at = (who: string) => doc(as(who), 'projects', id, 'tasks', t);
+    await no(updateDoc(at('zoya'), { kind: 'reel' })); await no(updateDoc(at('zoya'), { platform: 'YouTube' }));
+    await yes(data.editTask(as('sameer'), await person('sameer'), await taskOf(id, t), { ...task, assigneeId: 'zoya', kind: 'reel', platform: 'Instagram' }, await person('zoya')));
+  });
+  test('malformed brands are refused', async () => {
+    await no(start('meera', 'sameer', { ...brand, dueDate: '2030-99-99' }));
+    await no(start('meera', 'sameer', { ...brand, services: [{ x: 1 }] as unknown as string[] }));
+  });
+});
+
+describe('creative reviews', () => {
+  const make = async (who: string, pid: string, to: string, kind = 'reel') => data.addTask(as(who), await person(who), await project(pid), { ...task, kind, assigneeId: to }, await person(to));
+  const edit = async (who: string, pid: string, id: string, f: object) => data.editTask(as(who), await person(who), await taskOf(pid, id), { ...task, assigneeId: 'zoya', kind: 'reel', ...f }, await person('zoya'));
+  const said = (pid: string, id: string) => admin(async (db) => (await getDocs(collection(db, 'projects', pid, 'tasks', id, 'comments'))).docs.map((d) => d.data()));
+  test('sent, sent back, sent again, approved', async () => {
+    const id = await live(), t = await make('sameer', id, 'zoya');
+    await yes(status('zoya', id, t, 'doing')); await no(status('zoya', id, t, 'done'));
+    await yes(status('zoya', id, t, 'review', 'First cut https://x.y/1')); const sent = (await taskOf(id, t)).sentAt; expect(sent).toBeTruthy();
+    for (const w of ['zoya', 'ananya', 'karan']) { await no(status(w, id, t, 'done')); await no(status(w, id, t, 'changes', 'Mine')); }
+    await yes(status('sameer', id, t, 'changes', 'Shorter, please')); await no(status('zoya', id, t, 'done'));
+    await yes(status('zoya', id, t, 'review', 'Shorter now')); await yes(status('meera', id, t, 'done'));
+    expect((await taskOf(id, t)).status).toBe('done'); expect((await project(id)).tasks[t].s).toBe('done'); expect((await said(id, t)).filter((c) => c.about).length).toBeGreaterThanOrEqual(3);
+  });
+  test('only creative work on a brand needs it, and the manager finishes their own', async () => {
+    const id = await live();
+    for (const w of WORK) { const t = await make('sameer', id, 'zoya', w.id); await (CHECKED.includes(w.id) ? no : yes)(status('zoya', id, t, 'done')); }
+    const own = await make('sameer', id, 'sameer'); await yes(status('sameer', id, own, 'done'));
+    const me = await person('zoya'), a = await data.addTask(as('zoya'), me, null, { ...task, kind: 'reel', assigneeId: 'zoya' }, me); await yes(data.setTaskStatus(as('zoya'), me, await loose(a), 'done'));
+  });
+  test('the review cannot be stepped around', async () => {
+    const id = await live(), mine = await make('zoya', id, 'zoya'), other = await make('zoya', id, 'zoya', '');
+    await no(status('zoya', id, mine, 'done')); await no(edit('zoya', id, mine, { kind: '' })); await no(edit('zoya', id, mine, { kind: 'replies' }));
+    await yes(status('zoya', id, other, 'done')); await no(edit('zoya', id, other, { kind: 'reel' }));
+    const z = as('zoya'), b = writeBatch(z); b.update(doc(z, 'projects', id, 'tasks', mine), { status: 'done', completedAt: serverTimestamp() });
+    b.update(doc(z, 'projects', id), { [`tasks.${mine}`]: { s: 'done', d: task.dueDate, a: 'zoya', k: 'reel', p: '' }, lastTaskId: mine, updatedAt: serverTimestamp() }); await no(b.commit());
+    await no(updateDoc(doc(z, 'projects', id, 'tasks', mine), { sentAt: new Date('2020-01-01') }));
+    await no(setDoc(doc(z, 'projects', id, 'tasks', mine, 'comments', 'x'), { authorId: 'zoya', authorName: 'Zoya Ali', text: 'Approved', about: 'done', createdAt: serverTimestamp() }));
+  });
+  test('only finished posts are marked as posted, by the people on the brand', async () => {
+    const id = await live(), t = await make('sameer', id, 'zoya'); const post = async (w: string, link = '', on = '2026-12-01', x = t) => data.setPosted(as(w), await person(w), await taskOf(id, x), on, link);
+    await no(post('sameer')); await status('sameer', id, t, 'done');
+    await no(post('karan')); await no(post('zoya', 'javascript:alert(1)')); await no(post('zoya', '', 'soon'));
+    await yes(post('zoya', 'https://www.instagram.com/reel/1')); expect((await taskOf(id, t)).liveLink).toContain('instagram'); expect((await project(id)).tasks[t].p).toBe('2026-12-01');
+    await yes(post('sameer', '', '')); expect((await project(id)).tasks[t].p).toBe('');
+    const d = await make('sameer', id, 'zoya', 'design'); await status('sameer', id, d, 'done'); await no(post('sameer', '', '2026-12-01', d));
+    for (const k of POSTS) { expect(CHECKED).toContain(k); const x = await make('sameer', id, 'zoya', k); await status('sameer', id, x, 'done'); await yes(post('sameer', '', '2026-12-01', x)); }
+    await yes(post('sameer')); await yes(edit('sameer', id, t, { kind: 'design' })); expect((await project(id)).tasks[t].p).toBe(''); // No longer a post, so no longer posted.
+  });
+});
+
+describe('meeting notes and reports', () => {
+  const notes = { day: '2026-12-01', team: ['sameer', 'zoya'], client: 'The owner', notes: 'Talked about reels.', decided: 'Two a week.', steps: [{ id: 'a', t: 'Shoot the reel', a: '', d: '', task: '' }] };
+  const save = async (w: string, pid: string, old: Meeting | null = null, f: object = {}) => data.saveMeeting(as(w), await person(w), await project(pid), old, { ...notes, ...f });
+  test('the team writes notes, everyone on the brand reads them', async () => {
+    const id = await live(), m = await yes(save('zoya', id)) as Meeting; const read = (w: string) => getDocs(collection(as(w), 'projects', id, 'meetings'));
+    for (const w of ['sameer', 'zoya', 'ananya', 'meera']) expect((await yes(read(w))).size).toBe(1); for (const w of ['karan', 'divya', 'rohan']) await no(read(w));
+    await no(save('ananya', id)); await no(save('karan', id)); await no(save('sameer', id, null, { notes: '' })); await no(save('sameer', id, null, { day: 'today' }));
+    await yes(save('sameer', id, m, { decided: 'Three a week.' })); await no(updateDoc(doc(as('sameer'), 'projects', id, 'meetings', m.id), { authorName: 'Someone' }));
+    const del = async (w: string) => data.deleteMeeting(as(w), await person(w), await project(id), m); await no(del('ananya')); await no(del('karan')); await yes(del('sameer'));
+  });
+  test('a next step becomes a task once', async () => {
+    const id = await live(), m = await save('sameer', id); const after = await yes(data.stepToTask(as('sameer'), await person('sameer'), await project(id), m, 'a', await person('zoya'), '2026-12-09')) as Meeting;
+    const t = await taskOf(id, after.steps[0].task); expect([t.title, t.assigneeId, t.dueDate]).toEqual(['Shoot the reel', 'zoya', '2026-12-09']);
+  });
+  test('reports: every result in the app is allowed, and nothing else', async () => {
+    const id = await live(); const results = Object.fromEntries(Object.entries(RESULTS).flatMap(([x, l]) => l.map((n) => [resultKey(x, n), 12]))); const put = async (w: string, r: object = results, month = '2026-12') => data.saveReport(as(w), await person(w), await project(id), month, { summary: 'Good', next: '', results: r as Record<string, number> });
+    await yes(put('sameer')); await yes(put('zoya')); await yes(put('meera')); await no(put('ananya')); await no(put('karan'));
+    for (const bad of [{ Money: 5 }, { 'Instagram: Followers': 'lots' }, { 'Instagram: Followers': -1 }]) await no(put('sameer', bad)); await no(put('sameer', results, '2026-13'));
+    await yes(getDoc(doc(as('ananya'), 'projects', id, 'reports', '2026-12'))); await no(getDoc(doc(as('karan'), 'projects', id, 'reports', '2026-12')));
+  });
+});

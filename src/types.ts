@@ -1,0 +1,55 @@
+import type { Timestamp } from 'firebase/firestore';
+export type Role = 'management' | 'manager' | 'employee';
+export type Stage = 'active' | 'completed';
+export type Kind = 'owner' | 'employee' | 'helper';
+export type Status = 'todo' | 'doing' | 'changes' | 'review' | 'done';
+export type Priority = 'urgent' | 'high' | 'normal' | 'low';
+/** One line of a task's checklist. */
+export interface Step { id: string; t: string; d: boolean }
+export interface PersonFields { name: string; email: string; role: Role; departmentId: string | null; managerId: string | null; jobTitle: string; active: boolean }
+export interface Person extends PersonFields { id: string; photo?: string }
+export interface Department { id: string; name: string; order: number }
+export interface Member { name: string; departmentId: string; kind: Kind; joinedAt: Timestamp | null }
+/** A brand the agency works for. The code calls it a project. */
+export interface Project {
+  id: string; name: string; brief: string; briefLink: string; services: string[]; platforms: string[];
+  /** How many of each output (see OUTPUTS in work.ts) the brand gets every month. */
+  monthly: Record<string, number>;
+  /** The day the current plan ends. */
+  dueDate: string; stage: Stage; addedBy: string; addedByName: string;
+  ownerIds: string[]; memberIds: string[]; members: Record<string, Member>;
+  /** One line for each task: status, due date, person, type of work, and the day it was posted. */
+  tasks: Record<string, { s: Status; d: string; a: string; k: string; p: string }>;
+  createdAt: Timestamp | null; updatedAt: Timestamp | null; completedAt: Timestamp | null;
+}
+export interface ClientInfo { contactName: string; phone: string; email: string }
+export interface JoinRequest {
+  id: string; projectId: string; projectName: string; dueDate: string; fromId: string; fromName: string; toId: string; toName: string;
+  toManagerId: string | null; toDepartmentId: string; kind: 'own' | 'employee' | 'helper'; message: string;
+  /** "assigned": given by their manager or management, so there is nothing to accept. */
+  status: 'assigned' | 'pending' | 'accepted' | 'declined' | 'cancelled' | 'removed'; declineReason: string; seen: boolean; createdAt: Timestamp | null; respondedAt: Timestamp | null;
+}
+export interface Task {
+  id: string; projectId: string | null; projectName: string; title: string; details: string; assigneeId: string; assigneeName: string; assigneeManagerId: string | null;
+  priority: Priority; steps: Step[]; comments: number;
+  /** Type of work and platform, from work.ts. Either can be empty. */
+  kind: string; platform: string;
+  createdBy: string; createdByName: string; status: Status; dueDate: string; createdAt: Timestamp | null; completedAt: Timestamp | null;
+  /** When it was last sent for review. Being on time counts from here, not from the approval. */
+  sentAt: Timestamp | null;
+  /** The day it went live, or empty, and the link to the live post. */
+  postedOn: string; liveLink: string;
+}
+export interface Update { id: string; projectId: string; projectName: string; authorId: string; authorName: string; text: string; link: string; createdAt: Timestamp | null }
+export interface Activity { id: string; projectId: string | null; projectName: string; actorId: string; actorName: string; text: string; createdAt: Timestamp | null }
+export interface BrandFields { name: string; brief: string; briefLink: string; services: string[]; platforms: string[]; monthly: Record<string, number>; dueDate: string }
+export interface TaskFields { title: string; details: string; assigneeId: string; dueDate: string; priority: Priority; kind: string; platform: string }
+/** `about` marks a comment that came with a review step: sent, changes asked for, or approved. */
+export interface TaskComment { id: string; authorId: string; authorName: string; text: string; createdAt: Timestamp | null; about?: 'review' | 'changes' | 'done' }
+/** One next step from a meeting. It becomes a task when it has a person and a date. */
+export interface NextStep { id: string; t: string; a: string; d: string; task: string }
+export interface MeetingFields { day: string; team: string[]; client: string; notes: string; decided: string; steps: NextStep[] }
+export interface Meeting extends MeetingFields { id: string; authorId: string; authorName: string; createdAt: Timestamp | null; updatedAt: Timestamp | null }
+/** What people type into a brand's monthly report. The id is the month. The rest comes from the tasks. */
+export interface ReportFields { summary: string; next: string; results: Record<string, number> }
+export interface Report extends ReportFields { id: string; updatedBy: string; updatedByName: string; updatedAt: Timestamp | null }

@@ -1,0 +1,124 @@
+import { CalendarX, CircleCheckBig, CircleDashed, CirclePlay, Clapperboard, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Glide } from './motion';
+import { BRAND, dueText, daysUntil, health, monthName, monthOf, ownerNames, planText, progress, roleText, stageText, sumMade, thisMonth, trouble } from './lib';
+import { useProblems, useSession } from './state';
+import type { Person, Project } from './types';
+
+const HUES: Record<string, string> = { hr: 'a', design: 'c', social: 'd', web: 'e', performance: 'f', seo: 'g' };
+export function Avatar({ id, name, dept, size = 'm' }: { id?: string; name: string; dept?: string | null; size?: 's' | 'm' | 'l' | 'xl' }) {
+  const { find } = useSession(); const photo = id && find(id)?.photo;
+  if (photo) return <img className={`avatar ${size}`} src={photo} alt="" draggable={false} />;
+  const w = name.split(/\s+/); const t = (w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '');
+  return <span className={`avatar ${size} hue-${HUES[dept ?? ''] ?? 'z'}`} aria-hidden="true">{t.toUpperCase()}</span>;
+}
+/** A brand's own mark. With `v`, a line around it shows how much of the work is done. */
+export function BrandMark({ name, v, size = 'm' }: { name: string; v?: number; size?: 's' | 'm' | 'l' }) {
+  const w = name.trim().split(/\s+/); const hue = [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % 8;
+  return <span className={`mark ${size} mark-${hue}${v === undefined ? '' : ' ringed'}`} aria-hidden="true"><b>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase()}</b>
+    {v !== undefined && <svg viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="20" pathLength="100" /><rect className="run" x="2" y="2" width="60" height="60" rx="20" pathLength="100" style={{ strokeDashoffset: 100 - v * 100, opacity: v ? 1 : 0 }} /></svg>}</span>;
+}
+/** How much of this month's work is done, from 0 to 1. */
+export const part = (p: Project) => { const x = sumMade(monthOf(p)), { total, done } = progress(p); return x.size ? x.done / x.size : total ? done / total : 0; };
+const OUT_ICON: Record<string, LucideIcon> = { stories: CircleDashed, reels: Clapperboard, posts: Image, designs: Palette, campaigns: Megaphone, seo: SearchCheck };
+/** The sign for something a brand gets every month. Always beside its name. */
+export function OutputMark({ id }: { id: string }) { const I = OUT_ICON[id]; return I ? <I size={18} strokeWidth={2.1} aria-hidden="true" /> : null; }
+/** Done, then planned, then what still has to be planned. The words beside it say the same. */
+export const TwoBar = ({ size, planned, done }: { size: number; planned: number; done: number }) => <span className="two" aria-hidden="true"><i className="k-plan" style={{ '--v': size ? planned / size : 0 } as CSSProperties} /><i className="k-done" style={{ '--v': size ? done / size : 0 } as CSSProperties} /></span>;
+const GLYPH: Record<string, [string, ReactNode]> = {
+  Instagram: ['#c13584', <g key="i" fill="none" stroke="#fff" strokeWidth="2"><rect x="5" y="5" width="14" height="14" rx="4.5" /><circle cx="12" cy="12" r="3.2" /><path d="M16 8h.01" strokeLinecap="round" /></g>],
+  Facebook: ['#1668d8', <path key="f" fill="#fff" d="M13.4 20v-7h2.5l.4-2.9h-2.9V8.4c0-.9.3-1.4 1.5-1.4h1.5V4.5c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.7v2H8v2.9h2.5v7z" />],
+  YouTube: ['#d01c1c', <path key="y" fill="#fff" d="M9.5 7.8v8.4l7-4.2z" />],
+  LinkedIn: ['#0a5fb4', <path key="l" fill="#fff" d="M6 10h2.6v8H6zM7.3 6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM10.4 10h2.5v1.1c.4-.7 1.3-1.3 2.5-1.3 2.4 0 2.9 1.6 2.9 3.6V18h-2.6v-4.1c0-1 0-2-1.3-2s-1.4 1-1.4 2V18h-2.6z" />],
+  Google: ['#23804a', <path key="g" fill="none" stroke="#fff" strokeWidth="2.6" d="M16.6 8.2A5.8 5.8 0 1 0 17.8 12H12.4" />],
+  Website: ['#4b5568', <g key="w" fill="none" stroke="#fff" strokeWidth="1.8"><circle cx="12" cy="12" r="7" /><path d="M5 12h14M12 5c2.6 2.4 2.6 11.6 0 14M12 5c-2.6 2.4-2.6 11.6 0 14" /></g>],
+};
+/** A platform's small sign. Decorative: always put the name beside it or in hidden text. */
+export function PlatformMark({ name }: { name: string }) { const g = GLYPH[name]; return g ? <svg className="sign" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill={g[0]} />{g[1]}</svg> : null; }
+export const PlatformMarks = ({ list = [] }: { list?: string[] }) => list.length ? <span className="ons" title={list.join(', ')}>{list.map((x) => <PlatformMark key={x} name={x} />)}<span className="sr">{list.join(', ')}</span></span> : null;
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'plain' | 'quiet' | 'danger' | 'danger-line' | 'live' | 'good'; small?: boolean };
+export const Btn = ({ look = 'plain', small, className = '', type = 'button', ...p }: BtnProps) => <button type={type} className={`btn ${look}${small ? ' small' : ''} ${className}`} {...p} />;
+
+export function Field({ label, hint, error, optional, children }: { label: string; hint?: string; error?: string; optional?: boolean; children: (p: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }) => ReactNode }) {
+  const id = useId(); const note = error || hint;
+  return <div className="field"><label htmlFor={id}>{label}{optional && <span className="soft"> (optional)</span>}</label>
+    {children({ id, 'aria-describedby': note ? `${id}n` : undefined, 'aria-invalid': error ? true : undefined })}
+    {note && <p id={`${id}n`} className={error ? 'hint error' : 'hint'}>{note}</p>}</div>;
+}
+export function Dialog({ title, onClose, children, wide, side }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; side?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null); const id = useId(); const problems = useProblems(); const since = useRef(Date.now());
+  useEffect(() => {
+    const d = ref.current!, opener = document.activeElement as HTMLElement | null;
+    if (!d.open) d.showModal();
+    d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    return () => { d.close(); if (opener?.isConnected) opener.focus(); };
+  }, []);
+  // React passes "cancel" and "submit" up from a dialog opened inside this one, so check they are ours.
+  const mine = (e: SyntheticEvent) => (e.target as HTMLElement).closest('dialog') === ref.current;
+  const shown = problems.filter((p) => p.id >= since.current);
+  return <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${side ? ' side-panel' : ''}`} aria-labelledby={id} onCancel={(e) => { if (!mine(e)) return; e.preventDefault(); onClose(); }}
+    onSubmit={(e) => { if (mine(e)) setTimeout(() => ref.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus(), 30); }}>
+    <header><h2 id={id}>{title}</h2><button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><X size={20} /></button></header>
+    {shown.length > 0 && <p className="problem in-dialog" role="alert">{shown[shown.length - 1].text}</p>}{children}</dialog>;
+}
+export function Confirm({ title, text, action, danger, busy, only, onYes, onClose }: { only?: boolean; title: string; text: ReactNode; action: string; danger?: boolean; busy?: boolean; onYes: () => void; onClose: () => void }) {
+  return <Dialog title={title} onClose={onClose}><div className="body"><p>{text}</p></div><footer>{!only && <Btn onClick={onClose}>Cancel</Btn>}<Btn look={danger ? 'danger' : 'main'} disabled={busy} onClick={onYes}>{action}</Btn></footer></Dialog>;
+}
+/** The page heading. Also names the browser tab, so each page is announced. */
+export function PageTitle({ children, name }: { children: string; name?: string }) {
+  useEffect(() => { document.title = `${children} - ${BRAND}`; }, [children]);
+  return <h1>{name ? <>{children.slice(0, -name.length)}<span className="you">{name}</span></> : children}</h1>;
+}
+export function Panel({ title, side, children, turn, id }: { title: string; side?: ReactNode; children: ReactNode; turn?: boolean; id?: string }) {
+  return <section className={turn ? 'panel turn' : 'panel'} aria-label={title} id={id}><header><h2>{title}</h2>{side}</header>{children}</section>;
+}
+export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="empty"><p>{children}</p>{action}</div>;
+export const Loading = ({ label = 'Loading' }: { label?: string }) => <div className="loading" role="status"><span className="spin" aria-hidden="true" />{label}</div>;
+/** Card shapes shown while projects load, so the page does not jump. */
+export const Skeleton = ({ n = 3 }: { n?: number }) => <div role="status"><span className="sr">Loading</span><div className="cards" aria-hidden="true">{Array.from({ length: n }, (_, i) => <div key={i} className="skeleton"><i /><i /><i /><i /></div>)}</div></div>;
+export const Problem = ({ children }: { children: ReactNode }) => <p className="problem" role="alert">{children}</p>;
+
+export function Due({ date, done, short }: { date: string; done?: boolean; short?: boolean }) {
+  const n = daysUntil(date);
+  if (done) return short ? null : <span className="due">Finished</span>;
+  if (short && daysUntil(date) > 1) return null;
+  return <span className={n < 0 ? 'due late' : n <= 1 ? 'due soon' : 'due'}>{dueText(date)}</span>;
+}
+export function StageTag({ p }: { p: Project }) {
+  const h = health(p);
+  const [c, t, I]: [string, string, LucideIcon] = h === 'late' ? ['late', 'Plan ended', CalendarX] : h === 'risk' ? ['risk', trouble(p), TriangleAlert] : [p.stage, stageText[p.stage], p.stage === 'active' ? CirclePlay : CircleCheckBig];
+  return <span className={`tag ${c}`}><I size={15} strokeWidth={2.4} aria-hidden="true" />{t}</span>;
+}
+/** How full a bar is, from 0 to 1. */
+export const fill = (part: number) => ({ '--v': Math.round(part * 100) }) as CSSProperties;
+export function Progress({ total, done }: { total: number; done: number }) {
+  return <span className="progress"><span className="bar" aria-hidden="true"><i style={fill(done / total)} /></span><span>{done} of {total}<span className="sr"> tasks done</span></span></span>;
+}
+/** This month in one line, for a brand's card. */
+export function MonthLine({ p }: { p: Project }) {
+  const x = sumMade(monthOf(p));
+  return <span className="mini">{x.size > 0 && <TwoBar {...x} />}<span className="mini-line">{p.stage === 'completed' ? 'All work finished' : x.size ? `${x.done} of ${x.size} done in ${monthName(thisMonth())}` : 'No monthly plan yet'}<PlatformMarks list={p.platforms} /></span></span>;
+}
+/** Small overlapping faces for the people on a project. */
+export function Faces({ p, max = 4 }: { p: Project; max?: number }) {
+  const ids = [...p.ownerIds, ...p.memberIds.filter((i) => !p.ownerIds.includes(i))];
+  if (!ids.length) return <span className="soft">Nobody on it yet</span>;
+  return <span className="faces" role="img" aria-label={`On it: ${ids.map((i) => p.members[i]?.name).join(', ')}`}>{ids.slice(0, max).map((i) => <span key={i} title={p.members[i]?.name}><Avatar id={i} name={p.members[i]?.name ?? '?'} dept={p.members[i]?.departmentId} size="s" /></span>)}{ids.length > max && <span className="more">+{ids.length - max}</span>}</span>;
+}
+export function ProjectCards({ list }: { list: Project[] }) {
+  return <Glide as="ul" className="cards">{list.map((p) => <li key={p.id} data-glide={p.id}><Link to={`/projects/${p.id}`} className="pcard">
+    <span className="pcard-top"><BrandMark name={p.name} v={part(p)} /><span className="pcard-name"><b>{p.name}</b><span className="soft">{p.services.join(', ')}</span></span></span>
+    <span className="pcard-state"><StageTag p={p} />{p.stage === 'active' && health(p) !== 'late' && <span className="soft">{planText(p.dueDate)}</span>}</span>
+    <MonthLine p={p} /><span className="pcard-end"><span className="soft">{ownerNames(p)}</span><Faces p={p} /></span></Link></li>)}</Glide>;
+}
+/** Searchable staff list used wherever someone has to be chosen. */
+export function PeoplePicker({ people, value, onChange, note, focus = true }: { focus?: boolean; people: Person[]; value: string; onChange: (id: string) => void; note?: (p: Person) => string }) {
+  const { deptName } = useSession(); const [q, setQ] = useState(''); const name = useId();
+  const list = useMemo(() => { const s = q.trim().toLowerCase(); return people.filter((p) => !s || `${p.name} ${p.jobTitle} ${deptName(p.departmentId)}`.toLowerCase().includes(s)); }, [people, q, deptName]);
+  return <fieldset className="picker"><legend className="sr">Choose a person</legend>
+    <input type="search" data-autofocus={focus || undefined} aria-label="Search people" placeholder="Search by name, job or department" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="options">{list.map((p) => <label key={p.id} className={value === p.id ? 'on' : ''}><input type="radio" name={name} checked={value === p.id} onChange={() => onChange(p.id)} />
+      <Avatar id={p.id} name={p.name} dept={p.departmentId} size="s" /><span className="lead"><b>{p.name}</b><span className="soft">{p.jobTitle || roleText[p.role]}, {deptName(p.departmentId)}</span></span>{note && <span className="soft end">{note(p)}</span>}</label>)}
+      {!list.length && <p className="soft pad">{people.length ? 'Nobody matches that search.' : 'There is nobody left to ask.'}</p>}</div></fieldset>;
+}
