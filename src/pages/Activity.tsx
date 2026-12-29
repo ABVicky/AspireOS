@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ago, AGENCY } from '../lib';
+import { ago, AGENCY, taskKey } from '../lib';
 import { useActivity } from '../queries';
 import { useSession } from '../state';
 import type { Activity } from '../types';
@@ -11,6 +11,6 @@ export function ActivityPage() {
   const days: [string, Activity[]][] = [];
   a.data.forEach((x) => { const d = (x.createdAt?.toDate() ?? new Date()).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }); const l = days[days.length - 1]; if (l?.[0] === d) l[1].push(x); else days.push([d, [x]]); });
   return <><header className="page"><div><PageTitle>Activity</PageTitle><p className="soft">{me.role === 'management' ? 'Everything happening across the agency, newest first.' : 'What your team has been doing, newest first.'}</p></div></header>
-    {a.error && <Problem>{a.error}</Problem>}{a.loading && !a.data.length ? <Loading /> : !days.length ? <Empty>Nothing has happened yet.</Empty> : days.map(([d, l]) => <Panel key={d} title={d}><ul className="rows">{l.map((x) => <li key={(x.projectId ?? '') + x.id} className="flat"><Avatar id={x.actorId} name={x.actorName} dept={find(x.actorId)?.departmentId} size="s" /><span className="lead"><span><b>{x.actorName}</b> {x.text}</span><span className="soft meta">{!x.projectId ? <span>{AGENCY}</span> : me.role === 'management' ? <Link className="soft" to={`/projects/${x.projectId}`}>{x.projectName}</Link> : x.projectName}<span>{ago(x.createdAt)}</span></span></span></li>)}</ul></Panel>)}
+    {a.error && <Problem>{a.error}</Problem>}{a.loading && !a.data.length ? <Loading /> : !days.length ? <Empty>Nothing has happened yet.</Empty> : days.map(([d, l]) => <Panel key={d} title={d}><ul className="rows">{l.map((x) => <li key={taskKey(x)} className="flat"><Avatar id={x.actorId} name={x.actorName} dept={find(x.actorId)?.departmentId} size="s" /><span className="lead"><span><b>{x.actorName}</b> {x.text}</span><span className="soft meta">{!x.projectId ? <span>{AGENCY}</span> : me.role === 'management' ? <Link className="soft" to={`/projects/${x.projectId}`}>{x.projectName}</Link> : x.projectName}<span>{ago(x.createdAt)}</span></span></span></li>)}</ul></Panel>)}
     {a.data.length >= n && <Btn onClick={() => setN(n + 40)}>Show older</Btn>}</>;
 }

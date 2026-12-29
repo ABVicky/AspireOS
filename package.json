@@ -1,23 +1,16 @@
 {
-  "name": "aspire-operations",
+  "name": "orbit",
   "private": true,
   "version": "0.1.0",
+  "author": "Vicky Prasad Mahato (https://abvicky.in)",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
     "demo": "node scripts/demo.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test:tasks": "node tests/tasks.e2e.mjs",
-    "test:settings": "node tests/settings.e2e.mjs",
-    "test:dashboard": "node tests/dashboard.e2e.mjs",
-    "test:work": "node tests/work.e2e.mjs",
-    "test:home": "node tests/home.e2e.mjs",
-    "test:phone": "node tests/phone.e2e.mjs",
-    "test:motion": "node tests/motion.e2e.mjs",
-    "test:reviews": "node tests/review-flow.e2e.mjs",
     "test:screens": "node scripts/test-screens.mjs",
-    "test:workflow": "node tests/workflow.e2e.mjs",
     "test:rules": "node scripts/with-emulators.mjs vitest run tests/rules.test.ts"
   },
   "dependencies": {

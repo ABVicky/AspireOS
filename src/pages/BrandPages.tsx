@@ -5,7 +5,7 @@ import { db } from '../firebase';
 import { shrinkLogo } from '../picture';
 import { useAct, useSession } from '../state';
 import type { Project } from '../types';
-import { BrandMark, Btn, Dialog, Field, PlatformMark } from '../ui';
+import { BrandMark, Btn, Dialog, Field, FormEnd, PlatformMark } from '../ui';
 import { PAGES, pageLink, pageProblem, PLATFORMS } from '../work';
 
 type Links = Record<string, string>;
@@ -41,5 +41,5 @@ export function PagesDialog({ p, onClose }: { p: Project; onClose: () => void })
   const { me } = useSession(); const { act, busy } = useAct(); const [logo, setLogo] = useState(p.logo ?? ''); const [links, setLinks] = useState<Links>(p.links ?? {}); const [tried, setTried] = useState(false);
   const save = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (!linksOk(links)) return; if ((await act(() => setPages(db, me, p, { logo, links: tidyLinks(links) }), 'Logo and links saved')).ok) onClose(); };
   return <Dialog title="Logo and links" onClose={onClose} wide><form onSubmit={save} noValidate><div className="body"><LogoField name={p.name} logo={logo} onChange={setLogo} /><LinkFields links={links} onChange={setLinks} tried={tried} /></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{busy ? 'Saving' : 'Save'}</Btn></footer></form></Dialog>;
+    <FormEnd onClose={onClose} off={busy}>{busy ? 'Saving' : 'Save'}</FormEnd></form></Dialog>;
 }

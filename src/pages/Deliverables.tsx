@@ -4,7 +4,7 @@ import { setMonthly } from '../data';
 import { db } from '../firebase';
 import { useAct, useSession } from '../state';
 import type { Project } from '../types';
-import { Btn, Dialog, Field, OutputMark } from '../ui';
+import { Btn, Dialog, Field, FormEnd, OutputMark } from '../ui';
 import { isOwn, OUTPUTS, OWN, ownOutput } from '../work';
 
 type Monthly = Record<string, number>;
@@ -32,5 +32,5 @@ export function DeliverablesDialog({ p, onClose }: { p: Project; onClose: () => 
   const { me } = useSession(); const { act, busy, say } = useAct(); const [m, setM] = useState<Monthly>(p.monthly ?? {}); const [typed, setTyped] = useState('');
   const save = async (e: FormEvent) => { e.preventDefault(); const problem = typedProblem(m, typed); if (problem) return say(problem, true); if ((await act(() => setMonthly(db, me, p, withTyped(m, typed)), 'Deliverables saved')).ok) onClose(); };
   return <Dialog title="Monthly deliverables" onClose={onClose} wide><form onSubmit={save} noValidate><div className="body"><p className="hint">How much {p.name} gets each month. Tasks already made stay as they are.</p><AmountFields monthly={m} onChange={setM} typed={typed} setTyped={setTyped} /></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{busy ? 'Saving' : 'Save'}</Btn></footer></form></Dialog>;
+    <FormEnd onClose={onClose} off={busy}>{busy ? 'Saving' : 'Save'}</FormEnd></form></Dialog>;
 }

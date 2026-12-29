@@ -1,19 +1,19 @@
 import { ChartNoAxesColumn, FolderKanban, History, House, Inbox, ListChecks, Menu, Search, Send, Settings, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
-import { BRAND, inReview, roleText, taskRights, toFinish, today } from './lib';
+import { BRAND, inReview, lastHere, roleText, taskRights, toFinish, today } from './lib';
 import { Home } from './pages/Home';
 import { NoAccess, SignIn, Verify } from './pages/SignIn';
 import { SearchDialog } from './pages/Search';
 import { TaskPanel } from './pages/TaskPanel';
 import { RequestPopup, RequestsPage } from './pages/Requests';
 import { Slide, comeIn } from './motion';
-import { Brands, useProjects, useTasksOf } from './queries';
+import { Brands, useLoadProjects, useTasksOf } from './queries';
 import { useAct, useSession } from './state';
 import type { Project, Status, Task } from './types';
 import { Avatar, BrandMark, Dialog, part, Empty, Loading, Skeleton } from './ui';
 
-export const Logo = () => <span className="logo"><img src="/logo.png" width={1002} height={337} alt={BRAND} /></span>;
+export const Logo = () => <span className="logo"><img src="/orbit.svg" width={634} height={225} alt={BRAND} /></span>;
 
 // Home loads first. The other pages follow quietly, so opening one is instant.
 const load = { activity: () => import('./pages/Activity'), brand: () => import('./pages/Brand'), dashboard: () => import('./pages/Dashboard'), people: () => import('./pages/People'), posts: () => import('./pages/Posts'), projects: () => import('./pages/Projects'), settings: () => import('./pages/Settings'), tasks: () => import('./pages/Workspace') };
@@ -36,13 +36,14 @@ function Shell() {
   const { me, incoming } = useSession();
   const { pathname, hash, key } = useLocation(); const back = useNavigationType() === 'POP'; const [search, setSearch] = useState(false); const [menu, setMenu] = useState(false);
   useEffect(() => { const t = setTimeout(() => Object.values(load).forEach((f) => void f().catch(() => {})), 1200); return () => clearTimeout(t); }, []);
+  useEffect(() => lastHere.set(me), [me.name, me.email]); // eslint-disable-line react-hooks/exhaustive-deps
   // Remembers how far down each page was, so going back returns to the same place.
   const spots = useRef(new Map<string, number>());
   useLayoutEffect(() => { history.scrollRestoration = 'manual'; const f = () => spots.current.set(key, scrollY); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f); }, [key]);
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); setSearch(true); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
-  const { list } = useProjects(); const mineBrands = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 7);
+  const brands = useLoadProjects(), { list } = brands; const mineBrands = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 7);
   const mine = useTasksOf(me.id); const due = mine.data.filter((t) => toFinish(t) && t.dueDate <= today()).length; useNewTasks(mine, list); useReviews(list); const waiting = list.reduce((n, p) => n + (p.ownerIds.includes(me.id) ? inReview(p).length : 0), 0);
   const arrived = useRef(pathname); const route = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -63,7 +64,7 @@ function Shell() {
   ];
   // A phone has room for four pages and a menu with the rest.
   const FIRST = 4, rest = links.slice(FIRST), inRest = !links.slice(0, FIRST).some((l) => l.to === '/' ? pathname === '/' : pathname.startsWith(l.to)); useEffect(() => setMenu(false), [pathname]);
-  return <Brands value={list}><div className="shell">
+  return <Brands value={brands}><div className="shell">
     <a className="skip" href="#main">Skip to content</a>
     <header className="navbar"><Link to="/" className="brand" aria-label={`${BRAND} home`}><Logo /></Link>
       <Link to={`/people/${me.id}`} className="profile" title="Your profile and dashboard"><span><b>{me.name}</b><span>{me.jobTitle || roleText[me.role]}</span></span><Avatar id={me.id} name={me.name} dept={me.departmentId} /></Link></header>

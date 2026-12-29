@@ -1,4 +1,3 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { collection, query, where } from 'firebase/firestore';
 import { Link, useSearchParams } from 'react-router-dom';
 import { db } from '../firebase';
@@ -7,7 +6,7 @@ import { useProjects, useRights } from '../queries';
 import { shift } from '../review';
 import { useLive, useSession } from '../state';
 import type { Project, Task } from '../types';
-import { Avatar, BrandMark, Btn, Empty, fill, PageTitle, PlatformMark, Problem, Skeleton } from '../ui';
+import { Avatar, BrandMark, Btn, Empty, fill, PageTitle, PlatformMark, Problem, Skeleton, Stepper } from '../ui';
 import { Posted } from './Review';
 import { workOf } from '../work';
 import { StatusTag, TaskButtons, TaskLink } from './Tasks';
@@ -22,7 +21,7 @@ export function PostsPage() {
   const rows = list.filter((p) => p.stage === 'active').map(of).filter((x) => x.day || x.missed).sort((a, b) => a.p.name.localeCompare(b.p.name)); const n = rows.reduce((s, x) => s + x.day, 0), out = rows.reduce((s, x) => s + x.out, 0), missed = rows.reduce((s, x) => s + x.missed, 0);
   const name = now ? 'Today' : on === shift(today(), 1) ? 'Tomorrow' : on === shift(today(), -1) ? 'Yesterday' : new Date(`${on}T12:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   return <><header className="page"><div><PageTitle>Posts</PageTitle><p className="soft">{me.role === 'management' ? 'What goes live each day, for every brand.' : 'What goes live each day, for the brands you work on.'}</p></div></header>
-    <div className="dash-bar"><div className="month-name"><button type="button" className="icon-btn" aria-label="Previous day" onClick={() => go(shift(on, -1))}><ChevronLeft size={20} /></button><h2 aria-live="polite">{name}</h2><button type="button" className="icon-btn" aria-label="Next day" onClick={() => go(shift(on, 1))}><ChevronRight size={20} /></button></div>{!now && <Btn small onClick={() => go(today())}>Today</Btn>}
+    <div className="dash-bar"><Stepper what="day" name={name} back={() => go(shift(on, -1))} next={() => go(shift(on, 1))} />{!now && <Btn small onClick={() => go(today())}>Today</Btn>}
       {n > 0 && <span className="progress posts-done"><span className="bar" aria-hidden="true"><i style={fill(out / n)} /></span><span>{out} of {n} posted</span></span>}{missed > 0 && <span className="late-text">{missed} from earlier not posted</span>}</div>
     {error ? <Problem>{error}</Problem> : loading ? <Skeleton /> : rows.length ? rows.map((x) => <BrandPosts key={`${x.p.id}${on}`} p={x.p} on={on} missed={x.missed > 0} />) : <div className="panel"><Empty action={<Link className="btn plain" to="/projects">See the brands</Link>}>Nothing goes live {now ? 'today' : 'on this day'}. Stories, reels, posts, videos and articles appear here on their due date.</Empty></div>}</>;
 }

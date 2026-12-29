@@ -43,8 +43,8 @@ export function AnsweredRows({ list }: { list: JoinRequest[] }) {
 const word = { assigned: 'Added', pending: 'Waiting', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled', removed: 'Removed' };
 export function RequestsPage() {
   const { me, incoming } = useSession(); const { act, busy } = useAct();
-  const sent = useLive<JoinRequest>(`sent:${me.id}`, () => query(collectionGroup(db, 'requests'), where('fromId', '==', me.id)));
-  const got = useLive<JoinRequest>(`got:${me.id}`, () => query(collectionGroup(db, 'requests'), where('toId', '==', me.id)));
+  const sent = useLive<JoinRequest>(`out:${me.id}`, () => query(collectionGroup(db, 'requests'), where('fromId', '==', me.id)));
+  const got = useLive<JoinRequest>(`in:${me.id}`, () => query(collectionGroup(db, 'requests'), where('toId', '==', me.id)));
   const by = (l: JoinRequest[]) => [...l].sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
   const past = by(got.data.filter((r) => r.status !== 'pending')); const out = by(sent.data);
   return <><header className="page"><PageTitle>Requests</PageTitle></header>

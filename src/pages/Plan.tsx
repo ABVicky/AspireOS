@@ -4,7 +4,7 @@ import { db } from '../firebase';
 import { addMonths, canGiveTo, daysUntil, goodDay, iso, monthName, monthOf, thisMonth, today } from '../lib';
 import { useAct, useSession } from '../state';
 import type { Project } from '../types';
-import { Btn, Dialog, Field, PlatformMark } from '../ui';
+import { Dialog, Field, FormEnd, PlatformMark } from '../ui';
 import { PLANS, workOf, type PlanTask } from '../work';
 
 interface Row { key: string; task: PlanTask; on: boolean; who: string; due: string }
@@ -48,5 +48,5 @@ export function PlanDialog({ p, month, onClose }: { p: Project; month?: string; 
     <ul className="plan" aria-label="Tasks in this plan">{rows.map((r) => { const [title, kind, on] = r.task, done = saved.includes(r.key); return <li key={r.key} className={r.on ? '' : 'off'}><label className="plan-what"><input type="checkbox" checked={r.on} disabled={busy || done} onChange={() => change(r.key, { on: !r.on })} /><span className="lead"><b>{title}</b><span className="soft work-tag">{on && <PlatformMark name={on} />}{done ? 'Added' : [on, workOf(kind)?.label].filter(Boolean).join(', ')}</span></span></label>
       <select aria-label={`Who does "${title}"`} value={r.who} disabled={!r.on || busy || done} onChange={(e) => change(r.key, { who: e.target.value })}>{staff.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (you)' : ''}</option>)}</select>
       <input type="date" aria-label={`Due date for "${title}"`} max="2099-12-31" value={r.due} disabled={!r.on || busy || done} onChange={(e) => change(r.key, { due: e.target.value })} /></li>; })}</ul></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !chosen.length || bad}>{busy ? 'Adding' : `Add ${chosen.length} ${chosen.length === 1 ? 'task' : 'tasks'}`}</Btn></footer></form></Dialog>;
+    <FormEnd onClose={onClose} off={busy || !chosen.length || bad}>{busy ? 'Adding' : `Add ${chosen.length} ${chosen.length === 1 ? 'task' : 'tasks'}`}</FormEnd></form></Dialog>;
 }

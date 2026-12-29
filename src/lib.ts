@@ -2,9 +2,14 @@ import type { Timestamp } from 'firebase/firestore';
 import type { Person, Priority, Project, Stage, Status, Step, Task } from './types';
 import { needsCheck, outputsIn, POSTS, type Output } from './work';
 /** The name shown in the app. Change it here only. */
-export const BRAND = 'Aspire';
+/** The app's name. */
+export const BRAND = 'Orbit';
+/** The company that uses it. Clients see this one, on reports and meeting notes. */
+export const COMPANY = 'Aspire';
 export const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 export const today = () => iso(new Date());
+/** Task ids are only unique within a brand. */
+export const taskKey = (t: { projectId?: string | null; id: string }) => (t.projectId ?? '') + t.id;
 const parse = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 /** A real date in a sensible year. Date boxes let people type years like 20271. */
 export const goodDay = (s: string) => /^20\d\d-\d\d-\d\d$/.test(s);
@@ -122,3 +127,13 @@ export function errorText(e: unknown) {
   console.error(e);
   return 'That did not save. Try again.';
 }
+export const managersFirst = (l: Person[]) => [...l].sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager'));
+/** Adds to a list, or takes away if it is already there. */
+export const toggle = <T,>(l: T[], x: T) => l.includes(x) ? l.filter((y) => y !== x) : [...l, x];
+export const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+/** Who used this device last, so the sign-in page can greet them. Only their first name and email, never the password. */
+export const lastHere = {
+  get: (): { name: string; email: string } | null => { try { const x = JSON.parse(localStorage.getItem('last-here') ?? 'null'); return x?.name && x?.email ? x : null; } catch { return null; } },
+  set: (p: { name: string; email: string }) => localStorage.setItem('last-here', JSON.stringify({ name: p.name.split(' ')[0], email: p.email })),
+  forget: () => localStorage.removeItem('last-here'),
+};

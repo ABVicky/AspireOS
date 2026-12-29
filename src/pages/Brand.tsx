@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { addBrand, assign, editBrand } from '../data';
 import { db } from '../firebase';
-import { canOwn, errorText, names } from '../lib';
+import { canOwn, errorText, names, toggle, managersFirst } from '../lib';
 import { useProjects } from '../queries';
 import { useAct, useSession } from '../state';
 import type { BrandFields, ClientInfo, Project } from '../types';
@@ -83,7 +83,7 @@ export function BrandPage() {
       <Box title="Monthly deliverables"><p className="hint">How much the brand gets each month. The brand's managers can change these later.</p>
         <AmountFields monthly={d.monthly} onChange={(monthly) => { touched.current = true; setD({ ...d, monthly }); }} typed={extra} setTyped={setExtra} />{e('amounts') && <p className="hint error" role="alert">{e('amounts')}</p>}</Box>
       {!old && <Box title="Who manages it?" must invalid={!!e('manager')}><p className="hint">Choose one or more. They get it straight away, and each puts their own people on it.</p>
-        <PeoplePicker people={people.filter((x) => canOwn(x, people)).sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager'))} value={managers} onChange={(x) => setManagers((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]))} note={(x) => { const n = has(x.id); return n ? `${n} ${n === 1 ? 'brand' : 'brands'} now` : 'No brands now'; }} focus={false} />{e('manager') && <p className="hint error" role="alert">{e('manager')}</p>}</Box>}
+        <PeoplePicker people={managersFirst(people.filter((x) => canOwn(x, people)))} value={managers} onChange={(x) => setManagers((l) => toggle(l, x))} note={(x) => { const n = has(x.id); return n ? `${n} ${n === 1 ? 'brand' : 'brands'} now` : 'No brands now'; }} focus={false} />{e('manager') && <p className="hint error" role="alert">{e('manager')}</p>}</Box>}
       <Box title="Client contact"><p className="hint">Only management and the brand's managers can see this.</p>
         <div className="pair">{client('contactName', 'Contact person', 120)}{client('phone', 'Phone', 40, 'tel')}</div><div className="pair">{client('email', 'Email', 120, 'email')}</div></Box>
       <div className="btns"><Btn type="submit" look="main" disabled={busy}>{old ? 'Save changes' : 'Add brand'}</Btn><Btn onClick={() => go(old ? `/projects/${old.id}` : '/projects')}>Cancel</Btn></div>

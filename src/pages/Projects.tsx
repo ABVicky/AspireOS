@@ -4,12 +4,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { assign, cancelRequest, postUpdate, removeMember, sendRequest, setCompleted } from '../data';
 import { db } from '../firebase';
-import { ago, canOwn, errorText, health, iso, kindText, monthName, monthOf, ownerNames, progress, sumMade, taskRights, thisMonth, today, toFinish, toPlan, names } from '../lib';
+import { ago, canOwn, errorText, health, iso, kindText, monthName, monthOf, ownerNames, progress, sumMade, taskRights, thisMonth, today, toFinish, toPlan, names, toggle, managersFirst } from '../lib';
 import { celebrate, Glide, Slide } from '../motion';
 import { useProjects, withCurrentNames } from '../queries';
 import { useAct, useLive, useSession } from '../state';
 import type { Activity, ClientInfo, JoinRequest, Person, Project, Task, Update } from '../types';
-import { BrandMark, part, Avatar, Btn, Confirm, Dialog, Empty, Field, Skeleton, Panel, PeoplePicker, Problem, ProjectCards, Progress, StageTag, PageTitle } from '../ui';
+import { Avatar, BrandMark, Btn, Confirm, Dialog, Empty, Field, FormEnd, PageTitle, Panel, part, PeoplePicker, Problem, Progress, ProjectCards, Skeleton, StageTag } from '../ui';
 import { MeetingsTab } from './Meetings';
 import { MonthPanel } from './Month';
 import { PlanDialog } from './Plan';
@@ -133,14 +133,14 @@ function AskDialog({ p, pending, onClose }: { p: Project; pending: JoinRequest[]
   return <Dialog title="Ask someone to help" onClose={onClose} wide><form onSubmit={async (e) => { e.preventDefault(); if (who && (await act(() => sendRequest(db, me, p, who, msg.trim()), `Request sent to ${who.name}`)).ok) onClose(); }}><div className="body">
     <PeoplePicker people={list} value={to} onChange={setTo} />
     <Field label="Message" optional hint="Say what you need and roughly how long it will take.">{(a) => <textarea {...a} rows={2} maxLength={500} value={msg} onChange={(e) => setMsg(e.target.value)} />}</Field></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !who}>{who ? `Ask ${who.name.split(' ')[0]}` : 'Send request'}</Btn></footer></form></Dialog>;
+    <FormEnd onClose={onClose} off={busy || !who}>{who ? `Ask ${who.name.split(' ')[0]}` : 'Send request'}</FormEnd></form></Dialog>;
 }
 function ManagerDialog({ p, onClose }: { p: Project; onClose: () => void }) {
   const { me, people } = useSession(); const { act, busy } = useAct(); const { list: all } = useProjects(); const [to, setTo] = useState<string[]>([]);
-  const list = people.filter((x) => canOwn(x, people) && !p.ownerIds.includes(x.id)).sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager')), who = list.filter((x) => to.includes(x.id)), one = who.length === 1 ? who[0] : null;
+  const list = managersFirst(people.filter((x) => canOwn(x, people) && !p.ownerIds.includes(x.id))), who = list.filter((x) => to.includes(x.id)), one = who.length === 1 ? who[0] : null;
   const note = (x: { id: string }) => { const n = all.filter((y) => y.stage === 'active' && y.ownerIds.includes(x.id)).length; return n ? `${n} ${n === 1 ? 'brand' : 'brands'} now` : 'No brands now'; };
-  return <Dialog title="Add managers" onClose={onClose} wide><form onSubmit={async (e) => { e.preventDefault(); if (who.length && (await act(async () => { for (const x of who) await assign(db, me, p, x, true); }, `${names(who.map((x) => x.name))} now ${one ? 'manages' : 'manage'} ${p.name}`)).ok) onClose(); }}><div className="body"><PeoplePicker people={list} value={to} onChange={(x) => setTo((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]))} note={note} /></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !who.length}>{one ? `Add ${one.name.split(' ')[0]}` : who.length ? `Add ${who.length} managers` : 'Add manager'}</Btn></footer></form></Dialog>;
+  return <Dialog title="Add managers" onClose={onClose} wide><form onSubmit={async (e) => { e.preventDefault(); if (who.length && (await act(async () => { for (const x of who) await assign(db, me, p, x, true); }, `${names(who.map((x) => x.name))} now ${one ? 'manages' : 'manage'} ${p.name}`)).ok) onClose(); }}><div className="body"><PeoplePicker people={list} value={to} onChange={(x) => setTo((l) => toggle(l, x))} note={note} /></div>
+    <FormEnd onClose={onClose} off={busy || !who.length}>{one ? `Add ${one.name.split(' ')[0]}` : who.length ? `Add ${who.length} managers` : 'Add manager'}</FormEnd></form></Dialog>;
 }
 /** A manager puts several of their own people on the brand at once. */
 function TeamDialog({ p, list, onClose }: { p: Project; list: Person[]; onClose: () => void }) {
@@ -149,5 +149,5 @@ function TeamDialog({ p, list, onClose }: { p: Project; list: Person[]; onClose:
   // One at a time: the rules check each person against the brand's list.
   const save = async (e: FormEvent) => { e.preventDefault(); if (chosen.length && (await act(async () => { for (const x of chosen) await assign(db, me, p, x, false); }, chosen.length === 1 ? `${chosen[0].name} is on the team` : `${chosen.length} people are on the team`)).ok) onClose(); };
   return <Dialog title="Choose your team" onClose={onClose}><form onSubmit={save}><div className="body"><p className="soft">They get the brand straight away. To bring in someone from another team, use "Ask someone".</p><fieldset className="picker"><legend className="label must">Your people</legend><div className="options">{first.map((x) => <label key={x.id} className={on.includes(x.id) ? 'on' : ''}><input type="checkbox" checked={on.includes(x.id)} disabled={busy} onChange={() => setOn(on.includes(x.id) ? on.filter((y) => y !== x.id) : [...on, x.id])} /><Avatar id={x.id} name={x.name} dept={x.departmentId} size="s" /><span className="lead"><b>{x.name}</b><span className="soft">{x.jobTitle}</span></span></label>)}</div></fieldset></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy || !chosen.length}>{chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? 'person' : 'people'}` : 'Add to team'}</Btn></footer></form></Dialog>;
+    <FormEnd onClose={onClose} off={busy || !chosen.length}>{chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? 'person' : 'people'}` : 'Add to team'}</FormEnd></form></Dialog>;
 }

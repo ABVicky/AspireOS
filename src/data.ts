@@ -15,11 +15,14 @@ function log(b: WriteBatch, db: Firestore, me: Person, p: { id: string | null; n
 
 // ---------- brands: management adds one with its manager, and the manager adds the team ----------
 const memberLine = (x: Person, kind: 'owner' | 'employee' | 'helper') => ({ name: x.name, departmentId: x.departmentId, kind, joinedAt: now() });
+const between = (p: { id: string; name: string }, me: Person, to: Person) => ({
+  projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
+  toId: to.id, toName: to.name, toManagerId: to.managerId, toDepartmentId: to.departmentId,
+});
 /** Tells someone they were put on a brand. There is nothing to accept. */
 function give(b: WriteBatch, db: Firestore, me: Person, p: { id: string; name: string }, to: Person, own: boolean) {
   b.set(requestRef(db, p.id, to.id), {
-    projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
-    toId: to.id, toName: to.name, toManagerId: to.managerId, toDepartmentId: to.departmentId,
+    ...between(p, me, to),
     kind: own ? 'own' : 'employee', message: '', status: 'assigned', declineReason: '', seen: false, createdAt: now(), respondedAt: now(),
   });
 }
@@ -69,8 +72,7 @@ export async function assign(db: Firestore, me: Person, p: Pick<Project, 'id' | 
 export async function sendRequest(db: Firestore, me: Person, p: Project, to: Person, message: string) {
   const b = writeBatch(db);
   b.set(requestRef(db, p.id, to.id), {
-    projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
-    toId: to.id, toName: to.name, toManagerId: to.managerId, toDepartmentId: to.departmentId,
+    ...between(p, me, to),
     kind: to.departmentId === me.departmentId ? 'employee' : 'helper',
     message, status: 'pending', declineReason: '', seen: false, createdAt: now(), respondedAt: null,
   });

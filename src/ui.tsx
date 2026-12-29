@@ -1,9 +1,9 @@
-import { CalendarDays, Package, Camera, CircleCheckBig, CircleDashed, CirclePlay, Clapperboard, Globe, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Package, Camera, CircleCheckBig, CircleDashed, CirclePlay, Clapperboard, Globe, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Glide } from './motion';
 import { BRAND, dueText, daysUntil, health, monthName, monthOf, ownerNames, progress, roleText, stageText, sumMade, thisMonth, trouble } from './lib';
-import { Brands } from './queries';
+import { useProjects } from './queries';
 import { isOwn } from './work';
 import { useProblems, useSession } from './state';
 import type { Person, Project } from './types';
@@ -17,7 +17,7 @@ export function Avatar({ id, name, dept, size = 'm' }: { id?: string; name: stri
 }
 /** A brand's own mark: its logo, or its first letters. Finds the logo by `id`, or by name. With `v`, a line around it shows how much of the work is done. */
 export function BrandMark({ name, id, logo, v, size = 'm' }: { name: string; id?: string | null; logo?: string; v?: number; size?: 's' | 'm' | 'l' }) {
-  const list = useContext(Brands), pic = logo ?? list.find((p) => id ? p.id === id : p.name === name)?.logo;
+  const { list } = useProjects(), pic = logo ?? list.find((p) => id ? p.id === id : p.name === name)?.logo;
   const w = name.trim().split(/\s+/); const hue = [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % 8;
   return <span className={`mark ${size} ${pic ? 'pic' : `mark-${hue}`}${v === undefined ? '' : ' ringed'}`} aria-hidden="true">{pic ? <img src={pic} alt="" draggable={false} /> : <b>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase()}</b>}
     {v !== undefined && <svg viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="20" pathLength="100" /><rect className="run" x="2" y="2" width="60" height="60" rx="20" pathLength="100" style={{ strokeDashoffset: 100 - v * 100, opacity: v ? 1 : 0 }} /></svg>}</span>;
@@ -139,3 +139,9 @@ export function PeoplePicker({ people, value, onChange, note, focus = true }: { 
       <Avatar id={p.id} name={p.name} dept={p.departmentId} size="s" /><span className="lead"><b>{p.name}</b><span className="soft">{p.jobTitle || roleText[p.role]}, {deptName(p.departmentId)}</span></span>{note && <span className="soft end">{note(p)}</span>}</label>)}
       {!list.length && <p className="soft pad">{people.length ? 'Nobody matches that search.' : 'There is nobody left to ask.'}</p>}</div>{many && <p className="hint" role="status">{value.length ? `Chosen: ${value.map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(', ')}` : 'Nobody chosen yet.'}</p>}</fieldset>;
 }
+/** The end of a form in a dialog. `children` says what saving does. */
+export const FormEnd = ({ onClose, off, children }: { onClose: () => void; off?: boolean; children: ReactNode }) => <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={off}>{children}</Btn></footer>;
+/** The name of a month or day, with arrows to the one before and after. */
+export const Stepper = ({ what, name, back, next, last }: { what: string; name: string; back: () => void; next: () => void; last?: boolean }) => <div className="month-name"><button type="button" className="icon-btn" aria-label={`Previous ${what}`} onClick={back}><ChevronLeft size={20} /></button><h2 aria-live="polite">{name}</h2><button type="button" className="icon-btn" aria-label={`Next ${what}`} disabled={last} onClick={next}><ChevronRight size={20} /></button></div>;
+/** How much someone or something has open, and how much of it is late. */
+export const Load = ({ n, late }: { n: ReactNode; late: number }) => <span className="load"><span>{n}</span>{late > 0 && <span className="late-text">{late} late</span>}</span>;

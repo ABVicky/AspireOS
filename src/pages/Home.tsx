@@ -3,12 +3,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { addTask } from '../data';
 import { db } from '../firebase';
-import { ago, AGENCY, canOwn, dayText, daysUntil, inReview, iso, isPost, monthName, PRIORITIES, sumMade, taskRights, thisMonth, today, toFinish, toPlan, type Made } from '../lib';
+import { ago, AGENCY, canOwn, dayText, daysUntil, hello, inReview, iso, isPost, monthName, PRIORITIES, sumMade, taskRights, thisMonth, today, toFinish, toPlan, type Made, taskKey } from '../lib';
 import { calm, Glide, Slide, Curves, useIntro } from '../motion';
 import { useActivity, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
 import { useAct, useSession } from '../state';
 import type { Person, Project, Task } from '../types';
-import { Avatar, BrandMark, Btn, Empty, fill, PageTitle, Panel, part, PlatformMark, Problem, Skeleton } from '../ui';
+import { Avatar, BrandMark, Btn, Empty, fill, Load, PageTitle, Panel, part, PlatformMark, Problem, Skeleton } from '../ui';
 import { outputsIn, PLATFORMS } from '../work';
 import { Welcome } from './Guide';
 import { MonthBoard, Outputs } from './Month';
@@ -16,7 +16,6 @@ import { AnsweredRows, RequestCard } from './Requests';
 import { ReviewPanel } from './Review';
 import { TaskDialog, TaskRow } from './Tasks';
 
-const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 const ahead = (n: number) => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() + n); return iso(d); };
 const open = (t: Task) => t.status !== 'done';
 const inSlot = (slot: string) => (t: Task) => slot === 'late' ? open(t) && t.dueDate < today() : slot === 'later' ? open(t) && daysUntil(t.dueDate) > 6 : t.dueDate === slot;
@@ -28,7 +27,7 @@ export function Home() {
   const boss = me.role === 'management', manager = me.role === 'manager'; const mine = useTasksOf(me.id), team = useTeamTasks();
   const every = useOpenTasks(boss);
   const loading = projects.loading || mine.loading || team.loading || every.loading; const error = projects.error || mine.error || team.error || every.error;
-  const tasks = useMemo(() => [...new Map([...(boss ? every.data : manager ? team.data : []), ...mine.data].map((t) => [(t.projectId ?? '') + t.id, t])).values()], [boss, manager, every.data, team.data, mine.data]);
+  const tasks = useMemo(() => [...new Map([...(boss ? every.data : manager ? team.data : []), ...mine.data].map((t) => [taskKey(t), t])).values()], [boss, manager, every.data, team.data, mine.data]);
   const slots = slotsFor(tasks); const [picked, setPicked] = useState<string | null>(null); const first = useRef<string | null>(null);
   // Opens on the day that needs attention, then stays put while tasks are finished.
   if (!loading && !first.current) first.current = [today(), ...slots].find((s) => tasks.some((t) => open(t) && inSlot(s)(t))) ?? today();
@@ -72,7 +71,7 @@ function DayButton({ slot, on, tasks, onPick }: { slot: string; on: boolean; tas
   const top = d ? slot === today() ? 'Today' : d.toLocaleDateString('en-IN', { weekday: 'short' }) : slot === 'late' ? 'Late' : 'Later';
   const count = `${left.length} ${left.length === 1 ? 'task' : 'tasks'} to finish`;
   return <button type="button" className={`daycell ${slot === 'late' ? 'late' : ''}`} aria-pressed={on} aria-label={`${top}${d ? ` ${dayText(slot)}` : ''}, ${count}`} title={count} onClick={onPick}>
-    <span>{top}</span><b>{d ? d.getDate() : slot === 'later' && left.length ? `+${left.length}` : left.length}</b><span className="pips">{left.slice(0, 5).map((t) => <i key={(t.projectId ?? '') + t.id} className={`p-${t.priority}`} />)}{left.length > 5 && <em>+{left.length - 5}</em>}{!left.length && tasks.length > 0 && <em>Done</em>}</span></button>;
+    <span>{top}</span><b>{d ? d.getDate() : slot === 'later' && left.length ? `+${left.length}` : left.length}</b><span className="pips">{left.slice(0, 5).map((t) => <i key={taskKey(t)} className={`p-${t.priority}`} />)}{left.length > 5 && <em>+{left.length - 5}</em>}{!left.length && tasks.length > 0 && <em>Done</em>}</span></button>;
 }
 /** The chosen day's work. It slides in from the side that day is on. */
 function DayPanel({ tasks, slot, slots, many, projects }: { tasks: Task[]; slot: string; slots: string[]; many: boolean; projects: Project[] }) {
@@ -82,7 +81,7 @@ function DayPanel({ tasks, slot, slots, many, projects }: { tasks: Task[]; slot:
   const isDay = slot.length === 10, title = slot === 'late' ? 'Late' : slot === 'later' ? 'Later' : slot === today() ? 'Today' : new Date(`${slot}T12:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   const map = new Map(projects.map((p) => [p.id, p])); const all = me.role === 'employee' ? '/tasks' : '/tasks?who=all';
   return <Panel title={title} side={<span className="side-note">{isDay && list.length > 0 && done > 0 && <span className="soft">{done} of {list.length} done</span>}<Link to={all}>See all tasks</Link></span>}><div ref={box} key="day" className={`day-list${isDay ? ' on-day' : ''}`} aria-live="polite">
-    {list.length ? <Glide as="ul" className="tasks">{list.slice(0, 8).map((t) => <TaskRow key={(t.projectId ?? '') + t.id} t={t} canStatus={taskRights(map.get(t.projectId ?? ''), me, t).move} linked={map.has(t.projectId ?? '')} who={many} />)}</Glide> : <p className="free">{slot === today() ? 'Nothing is due today.' : 'Nothing is due on this day.'}</p>}
+    {list.length ? <Glide as="ul" className="tasks">{list.slice(0, 8).map((t) => <TaskRow key={taskKey(t)} t={t} canStatus={taskRights(map.get(t.projectId ?? ''), me, t).move} linked={map.has(t.projectId ?? '')} who={many} />)}</Glide> : <p className="free">{slot === today() ? 'Nothing is due today.' : 'Nothing is due on this day.'}</p>}
     {list.length > 8 && <p className="pad"><Link to={all}>See {list.length - 8} more</Link></p>}</div>
     {isDay && <QuickAdd date={slot} />}</Panel>;
 }
@@ -107,20 +106,20 @@ function MyMonth({ tasks }: { tasks: Task[] }) {
 /** Everyone who can be given a brand, the brands they have, and how their work is going. */
 function Managers({ list, tasks }: { list: Project[]; tasks: Task[] }) {
   const { people, deptName } = useSession(); const l = people.filter((x) => canOwn(x, people) && (x.role === 'manager' || list.some((p) => p.ownerIds.includes(x.id)))).map((x) => { const b = list.filter((p) => p.ownerIds.includes(x.id)), ids = new Set(b.map((p) => p.id)), o = tasks.filter((t) => open(t) && ids.has(t.projectId ?? '')); return { x, b, open: o.length, late: o.filter((t) => t.dueDate < today()).length }; }).sort((a, b) => b.late - a.late || b.b.length - a.b.length);
-  return <Panel title="Managers" side={<Link to="/projects">See their brands</Link>}><ul className="rows loads managers">{l.map(({ x, b, open: o, late }) => <li key={x.id}><Link to={`/people/${x.id}`}><Avatar id={x.id} name={x.name} dept={x.departmentId} /><span className="lead"><b>{x.name}</b><span className="soft">{deptName(x.departmentId)}</span></span><span className="marks">{b.slice(0, 4).map((p) => <span key={p.id} title={p.name}><BrandMark id={p.id} name={p.name} size="s" /></span>)}<span className={b.length ? 'sr' : 'soft'}>{b.length ? b.map((p) => p.name).join(', ') : 'No brands'}</span></span><span className="load"><span>{o} open</span>{late > 0 && <span className="late-text">{late} late</span>}</span></Link></li>)}</ul></Panel>;
+  return <Panel title="Managers" side={<Link to="/projects">See their brands</Link>}><ul className="rows loads managers">{l.map(({ x, b, open: o, late }) => <li key={x.id}><Link to={`/people/${x.id}`}><Avatar id={x.id} name={x.name} dept={x.departmentId} /><span className="lead"><b>{x.name}</b><span className="soft">{deptName(x.departmentId)}</span></span><span className="marks">{b.slice(0, 4).map((p) => <span key={p.id} title={p.name}><BrandMark id={p.id} name={p.name} size="s" /></span>)}<span className={b.length ? 'sr' : 'soft'}>{b.length ? b.map((p) => p.name).join(', ') : 'No brands'}</span></span><Load n={`${o} open`} late={late} /></Link></li>)}</ul></Panel>;
 }
 /** Open work on each platform. Choose one to see its tasks. */
 function Places({ tasks, all }: { tasks: Task[]; all: boolean }) {
   const rows = PLATFORMS.map((x) => [x, tasks.filter((t) => open(t) && t.platform === x)] as const).filter(([, l]) => l.length); if (!rows.length) return null;
-  return <Panel title="Work by platform"><ul className="rows places-list">{rows.map(([x, l]) => { const late = l.filter((t) => t.dueDate < today()).length; return <li key={x}><Link to={`/tasks?${all ? 'who=all&' : ''}platform=${x}`}><PlatformMark name={x} /><span className="lead"><b>{x}</b></span><span className="load"><span>{l.length} open</span>{late > 0 && <span className="late-text">{late} late</span>}</span></Link></li>; })}</ul></Panel>;
+  return <Panel title="Work by platform"><ul className="rows places-list">{rows.map(([x, l]) => { const late = l.filter((t) => t.dueDate < today()).length; return <li key={x}><Link to={`/tasks?${all ? 'who=all&' : ''}platform=${x}`}><PlatformMark name={x} /><span className="lead"><b>{x}</b></span><Load n={`${l.length} open`} late={late} /></Link></li>; })}</ul></Panel>;
 }
 function Team({ tasks }: { tasks: Task[] }) {
   const { me, people } = useSession(); const team = people.filter((p) => p.managerId === me.id && p.active); if (!team.length) return null;
   const load = (p: Person) => tasks.filter((t) => t.assigneeId === p.id && open(t)); const max = Math.max(1, ...team.map((p) => load(p).length));
-  return <Panel id="team" title="Your team" side={<Link to="/tasks?who=all">See their tasks</Link>}><ul className="rows loads">{team.map((p) => { const o = load(p), late = o.filter((t) => t.dueDate < today()).length; return <li key={p.id}><Link to={`/people/${p.id}`}><Avatar id={p.id} name={p.name} dept={p.departmentId} /><span className="lead"><b>{p.name}</b><span className="bar" aria-hidden="true"><i style={fill(o.length / max)} /></span></span><span className="load"><span>{o.length ? `${o.length} open` : 'Free'}</span>{late > 0 && <span className="late-text">{late} late</span>}</span></Link></li>; })}</ul></Panel>;
+  return <Panel id="team" title="Your team" side={<Link to="/tasks?who=all">See their tasks</Link>}><ul className="rows loads">{team.map((p) => { const o = load(p), late = o.filter((t) => t.dueDate < today()).length; return <li key={p.id}><Link to={`/people/${p.id}`}><Avatar id={p.id} name={p.name} dept={p.departmentId} /><span className="lead"><b>{p.name}</b><span className="bar" aria-hidden="true"><i style={fill(o.length / max)} /></span></span><Load n={o.length ? `${o.length} open` : 'Free'} late={late} /></Link></li>; })}</ul></Panel>;
 }
 /** What people are doing, as it happens. */
 function Live({ n = 7 }: { n?: number }) {
   const { find } = useSession(); const a = useActivity(n);
-  return <Panel title="Happening now" side={<Link to="/activity">See all</Link>}>{a.error ? <Problem>{a.error}</Problem> : !a.data.length ? <Empty>{a.loading ? 'Loading' : 'Nothing yet.'}</Empty> : <Glide as="ul" className="live">{a.data.map((x) => <li key={(x.projectId ?? '') + x.id} data-glide={(x.projectId ?? '') + x.id}><Avatar id={x.actorId} name={x.actorName} dept={find(x.actorId)?.departmentId} size="s" /><div><p><b>{x.actorName}</b> {x.text}</p><p className="soft">{x.projectName || AGENCY}, {ago(x.createdAt)}</p></div></li>)}</Glide>}</Panel>;
+  return <Panel title="Happening now" side={<Link to="/activity">See all</Link>}>{a.error ? <Problem>{a.error}</Problem> : !a.data.length ? <Empty>{a.loading ? 'Loading' : 'Nothing yet.'}</Empty> : <Glide as="ul" className="live">{a.data.map((x) => <li key={taskKey(x)} data-glide={taskKey(x)}><Avatar id={x.actorId} name={x.actorName} dept={find(x.actorId)?.departmentId} size="s" /><div><p><b>{x.actorName}</b> {x.text}</p><p className="soft">{x.projectName || AGENCY}, {ago(x.createdAt)}</p></div></li>)}</Glide>}</Panel>;
 }

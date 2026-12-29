@@ -1,4 +1,4 @@
-# Aspire: agency operations system
+# Orbit: Aspire's agency operations system
 
 What it does and who can do what: [`../agency-system-spec.md`](../agency-system-spec.md).
 
@@ -13,16 +13,8 @@ Open http://127.0.0.1:5173 and pick a sample person. Everything runs locally wit
 ## Check it
 
 - `npm run test:rules` checks who can see and do what. It starts its own database, so the demo can stay on.
-- `npm run test:motion` checks live changes, dragging, Undo and the reduced-motion setting with two people at once. Start the demo first; it uses up the Bloom Cafe sample project, so restart the demo afterwards.
-- `npm run test:tasks` checks task management with four people at once: giving tasks, My tasks, checklists, comments, board and calendar. Start the demo first, and restart it afterwards.
-- `npm run test:phone` checks the phone view: the bottom menu, the task board, filters and pop-ups. Start the demo first.
-- `npm run test:settings` checks the navbar, search, profile picture and logging out. Start the demo first.
-- `npm run test:work` checks types of work, platforms, brand logos and page links, ready plans and the monthly plan. Start the demo first, and restart it afterwards.
-- `npm run test:dashboard` checks the personal, team and agency dashboards by day, week and month. Start the demo first, and restart it afterwards. `npx vitest run tests/review.test.ts` checks the sums behind it.
-- `npm run test:home` checks Home for management, managers and employees. Start the demo first.
-- `npm run test:reviews` checks sending work for review, meeting notes, today's posts and the monthly report. Start the demo first, and restart it afterwards.
-- `npm run test:screens` runs all the screen tests above side by side, in about a minute. It starts its own database, so the demo can be on or off and is never slowed down or changed.
-- `npm run test:workflow` clicks through the whole workflow in Chrome. Start the demo first.
+- `npm run test:screens` clicks through the whole app in Chrome, in under a minute: workflow, tasks, reviews, dashboards, Home, brands and plans, settings, phone view and motion. It starts its own database, so the demo can be on or off and is never slowed down or changed. To run only some, name them: `npm run test:screens -- tasks home`.
+- `npx vitest run tests/review.test.ts` checks the sums behind the dashboards.
 - `npm run build` checks the code and builds the site into `dist`.
 
 ## Change what the agency offers
@@ -59,7 +51,7 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 - **Report results** (followers, reach and so on) are typed in by hand.
 - **Files** are links, for example to Google Drive. The people who need a file must also have access to it there.
 - **Emails:** the app sends only account emails. Requests and new brands appear as pop-ups while the app is open.
-- **Name and logo:** change `BRAND` in `src/lib.ts`, the title in `index.html`, and the images `public/logo.png` and `public/icon.png`. The logo's lettering is white, so keep it on a dark background.
+- **Name and logo:** the app is Orbit: `BRAND` in `src/lib.ts`, the title in `index.html`, `public/manifest.webmanifest`, `public/orbit.svg` (white letters, so keep it on a dark background) and the `public/orbit-*.png` icons. Client reports and meeting notes carry the company instead: `COMPANY` in `src/lib.ts` and `public/aspire.png`. For account emails, set the public-facing name to Orbit in Firebase console > Project settings.
 
 ## Where things are
 
@@ -70,3 +62,7 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 | `src/pages/` | The screens |
 | `src/style.css` | Colours and layout |
 | `scripts/seed.mjs`, `src/demo-people.json` | Sample data |
+
+## Copyright
+
+© 2026 [Vicky Prasad Mahato](https://abvicky.in). All rights reserved. Not to be used for commercial purposes without written consent. See [LICENSE](LICENSE).

@@ -49,10 +49,10 @@ export function useIntro() {
   useEffect(() => { const t = setTimeout(() => { greeted = true; }, 600); return () => { clearTimeout(t); greeted = true; }; }, []);
   return first;
 }
-/** The curves from the Aspire logo. With `draw` they draw themselves once, then a light runs along them. */
+/** The O from the Orbit logo. With `draw` it draws itself once, then a light runs along it. */
 export function Curves({ draw }: { draw?: boolean }) {
-  const d = ['M160 300V130a45 45 0 0 0-90 0v165a90 90 0 0 0 180 0V20', 'M335 20v275a170 170 0 0 1-130 145'];
-  return <svg className={draw ? 'curves draw' : 'curves'} viewBox="0 0 420 460" aria-hidden="true">{d.map((x) => <path key={x} d={x} pathLength={1} />)}{draw && d.map((x) => <path key={`${x} light`} className="light" d={x} pathLength={1} />)}</svg>;
+  const d = 'M150 336C196 330 236 290 236 244V152C236 118 210 98 176 98 98 98 28 170 28 262 28 348 86 418 162 418 250 418 322 346 322 246V104';
+  return <svg className={draw ? 'curves draw' : 'curves'} viewBox="-10 -20 360 460" aria-hidden="true"><path d={d} pathLength={1} />{draw && <path className="light" d={d} pathLength={1} />}</svg>;
 }
 
 /** A group with one highlight that slides to whichever item is chosen. With `swap`, what follows it slides in from the same side. */
@@ -69,22 +69,6 @@ export function Slide({ as: As = 'div', className = '', swap, children, ...rest 
   useLayoutEffect(place);
   useEffect(() => { const o = new ResizeObserver(place); o.observe(ref.current!); return () => o.disconnect(); }, []);
   return <As ref={ref} className={`slide ${className}`} {...rest}>{children}</As>;
-}
-
-const seen = new Map<string, number>();
-/** Counts from the number this person last saw to the new one, so a change is noticed. */
-export function CountUp({ id, n }: { id: string; n: number }) {
-  const [shown, set] = useState(() => calm() ? n : seen.get(id) ?? 0); const now = useRef(shown); const el = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const from = now.current, known = seen.has(id); seen.set(id, n);
-    if (from === n) return;
-    if (calm() || document.hidden) { now.current = n; set(n); return; }
-    if (known) el.current?.closest('.flow button')?.animate([{ boxShadow: '0 0 0 0 #b7227480' }, { boxShadow: '0 0 0 12px #b7227400' }], { duration: 700, easing: 'ease-out' });
-    let raf = 0; const t0 = performance.now();
-    const step = (t: number) => { const k = Math.min(1, Math.max(0, (t - t0) / 550)); now.current = Math.round(from + (n - from) * (1 - (1 - k) ** 3)); set(now.current); if (k < 1) raf = requestAnimationFrame(step); };
-    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
-  }, [id, n]);
-  return <strong ref={el}><span aria-hidden="true">{shown}</span><span className="sr">{n}</span></strong>;
 }
 
 /** A short burst of brand-coloured paper, for finishing something that matters. */

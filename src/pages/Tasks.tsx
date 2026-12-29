@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import { Link, useLocation } from 'react-router-dom';
 import { addTask, deleteTask, editTask, setTaskStatus } from '../data';
 import { db } from '../firebase';
-import { AGENCY, brandOf, canGiveTo, canGo, goodDay, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskRights, today } from '../lib';
+import { AGENCY, brandOf, canGiveTo, canGo, goodDay, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskRights, today, taskKey } from '../lib';
 import { calm, Slide, useGlide, usePhone } from '../motion';
 import { useProjects, useRights } from '../queries';
 import { useAct, useSession } from '../state';
@@ -15,7 +15,7 @@ import { finishWord, MoveDialog } from './Review';
 /** What this person just moved, so only other people's changes are pointed out. */
 const myMoves = new Map<string, Status>();
 /** Tasks in different brands can share an id, so the brand is part of the key. */
-const keyOf = (t: Task) => (t.projectId ?? '') + t.id;
+const keyOf = (t: Task) => taskKey(t);
 const said = (t: Task, s: Status) => `${s === 'done' ? t.status === 'review' ? 'Approved' : 'Done' : s === 'review' ? 'Sent for review' : s === 'changes' ? 'Changes asked for' : s === 'doing' ? t.status === 'todo' ? 'Started' : 'Back in progress' : 'Moved back'}: ${t.title}`;
 /** Moves tasks along the board. Sending for review and asking for changes first ask for a few words, so put `box` on the page. */
 export function useMove() {

@@ -8,7 +8,7 @@ import { ago, dayText, inReview, isPost, mustSend, today } from '../lib';
 import { useProjects, useRights } from '../queries';
 import { useAct, useLive, useSession } from '../state';
 import type { Project, Status, Task, TaskComment } from '../types';
-import { Btn, Dialog, Field, Panel } from '../ui';
+import { Btn, Dialog, Field, FormEnd, Panel } from '../ui';
 import { TaskRow, useMove } from './Tasks';
 
 export const badLink = (s: string) => s.trim() && !/^https:\/\/.+/.test(s.trim()) ? 'Paste a full link that starts with https://' : '';
@@ -21,7 +21,7 @@ export function MoveDialog({ t, to, save, busy, onClose }: { t: Task; to: 'revie
     <p><b>{t.title}</b><br /><span className="soft">{send ? `${who ?? 'A manager'} will check it, then approve it or ask for changes.` : `It goes back to ${find(t.assigneeId)?.name ?? t.assigneeName} with your note.`}</span></p>
     {send && <Field label="Link to the work" optional hint="A Google Drive or Canva link, for example." error={tried ? badLink(link) : ''}>{(a) => <input {...a} data-autofocus type="url" maxLength={500} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />}</Field>}
     <Field label={send ? 'Note' : 'What should change?'} optional={send} must={!send} error={!send && tried && words.trim().length < 2 ? 'Say what should change.' : ''}>{(a) => <textarea {...a} data-autofocus={send ? undefined : true} rows={send ? 2 : 4} maxLength={1400} value={words} onChange={(e) => setWords(e.target.value)} />}</Field></div>
-    <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{send ? <><Send size={16} aria-hidden="true" />Send for review</> : 'Ask for changes'}</Btn></footer></form></Dialog>, document.body);
+    <FormEnd onClose={onClose} off={busy}>{send ? <><Send size={16} aria-hidden="true" />Send for review</> : 'Ask for changes'}</FormEnd></form></Dialog>, document.body);
 }
 /** Makes web links in a comment clickable. */
 export const Words = ({ text }: { text: string }) => <>{text.split(/(https:\/\/[^\s]+)/).map((x, i) => i % 2 ? <a key={i} href={x} target="_blank" rel="noopener noreferrer">{x}</a> : x)}</>;

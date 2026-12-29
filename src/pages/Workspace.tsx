@@ -1,13 +1,12 @@
-import { collectionGroup, query, where } from 'firebase/firestore';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Columns3, List, Plus, SlidersHorizontal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { editTask } from '../data';
 import { db } from '../firebase';
-import { AGENCY, brandOf, dayText, daysUntil, iso, PRIORITIES, priorityText, statusText, taskRights, today } from '../lib';
+import { AGENCY, brandOf, dayText, daysUntil, iso, PRIORITIES, priorityText, statusText, taskRights, today, taskKey } from '../lib';
 import { Glide, Slide } from '../motion';
-import { useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
-import { useAct, useLive, useSession } from '../state';
+import { HALF_YEAR, useGivenTasks, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
+import { useAct, useSession } from '../state';
 import type { Task } from '../types';
 import { Btn, Empty, PageTitle, Problem, Skeleton } from '../ui';
 import { PLATFORMS, WORK, workOf } from '../work';
@@ -35,9 +34,9 @@ export function WorkspacePage() {
   const boss = me.role === 'management', manager = me.role === 'manager';
   const staff = people.filter((p) => p.active && p.id !== me.id && (boss || p.managerId === me.id));
   const asked = sp.get('who') ?? (boss ? 'all' : me.id), who = asked === me.id || asked === 'given' || (asked === 'all' && (boss || manager)) || staff.some((p) => p.id === asked) ? asked : me.id;
-  const one = useTasksOf(who === 'all' || who === 'given' ? null : who), team = useTeamTasks(manager && who === 'all');
+  const one = useTasksOf(who === 'all' || who === 'given' ? null : who, HALF_YEAR), team = useTeamTasks(manager && who === 'all', HALF_YEAR);
   const every = useOpenTasks(boss && who === 'all');
-  const given = useLive<Task>(who === 'given' ? `given:${me.id}` : null, () => query(collectionGroup(db, 'tasks'), where('createdBy', '==', me.id)));
+  const given = useGivenTasks(who === 'given');
   const src = who === 'given' ? given : who === 'all' ? boss ? every : team : one;
   const tasks = useMemo(() => (who === 'given' ? src.data.filter((t) => t.assigneeId !== me.id) : src.data).map((t) => ({ ...t, assigneeName: find(t.assigneeId)?.name ?? t.assigneeName })), [src.data, who, me.id, find]);
   const person = who === me.id ? null : find(who); const title = who === me.id ? 'My tasks' : who === 'given' ? 'Tasks I gave' : who === 'all' ? boss ? 'Everyone\'s tasks' : 'My team\'s tasks' : `${person?.name}'s tasks`;
@@ -61,9 +60,10 @@ function Views({ tasks, many, openOnly, mine, show, platform, set, onAdd }: { pl
       <div className={more ? 'tool-set open' : 'tool-set'}>{view === 'list' && <div className="mini-field"><label htmlFor="group-by">Group by</label><select id="group-by" value={g} onChange={(e) => setBy(e.target.value)}>{Object.entries(GROUPS).filter(([k]) => many || k !== 'person').map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}</select></div>}
         <div className="mini-field"><label htmlFor="brand-is">Brand</label><select id="brand-is" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">All</option>{brands.map((b) => <option key={b}>{b}</option>)}</select></div><div className="mini-field"><label htmlFor="platform-is">Platform</label><select id="platform-is" value={platform} onChange={(e) => set('platform', e.target.value)}><option value="">All</option>{PLATFORMS.map((x) => <option key={x}>{x}</option>)}</select></div><input type="search" aria-label="Filter tasks" placeholder="Filter tasks" value={q} onChange={(e) => setQ(e.target.value)} /><Btn className="filter-btn" aria-expanded={more} onClick={() => setMore(!more)}><SlidersHorizontal size={17} aria-hidden="true" />Filters{chosen > 0 && <span className="n">{chosen}<span className="sr"> on</span></span>}</Btn></div></div>
     {view === 'list' && <><Slide className="tabs show" role="group" aria-label="Show">{SHOW.filter(([k]) => !openOnly || k !== 'done').map(([k, t, fn]) => <button type="button" key={k} aria-pressed={f[0] === k} onClick={() => set('show', k === 'open' ? '' : k)}>{t} <span>{base.filter(fn).length}</span></button>)}</Slide>
-      {!shown.length ? <div className="panel"><Empty action={mine && f[0] === 'open' && !s && !brand && !platform ? <Btn look="main" onClick={onAdd}>Create a task</Btn> : undefined}>{none}</Empty></div> : <Glide className="task-groups">{groups.map(([name, l]) => <details key={name} className={`panel tg ${name === 'Late' ? 'is-late' : ''}`} open><summary><ChevronDown size={19} aria-hidden="true" /><h2>{name}</h2><span className="n">{l.length}</span></summary><ul className="tasks">{l.map((t) => <TaskRow key={(t.projectId ?? '') + t.id} t={t} canStatus={can(t).move} linked={map.has(t.projectId ?? '')} who={many} />)}</ul></details>)}</Glide>}</>}
+      {!shown.length ? <div className="panel"><Empty action={mine && f[0] === 'open' && !s && !brand && !platform ? <Btn look="main" onClick={onAdd}>Create a task</Btn> : undefined}>{none}</Empty></div> : <Glide className="task-groups">{groups.map(([name, l]) => <details key={name} className={`panel tg ${name === 'Late' ? 'is-late' : ''}`} open><summary><ChevronDown size={19} aria-hidden="true" /><h2>{name}</h2><span className="n">{l.length}</span></summary><ul className="tasks">{l.map((t) => <TaskRow key={taskKey(t)} t={t} canStatus={can(t).move} linked={map.has(t.projectId ?? '')} who={many} />)}</ul></details>)}</Glide>}
+      {f[0] === 'done' && <p className="soft pad">Showing work finished in the last six months.</p>}</>}
     {view === 'board' && <section className="work" aria-label="Task board"><TaskBoard tasks={base} brands canMove={(t) => can(t).move} canEdit={(t) => can(t).edit} onEdit={setEdit} doneNote={openOnly ? 'Pick one person to see finished tasks.' : undefined} /></section>}
-    {view === 'calendar' && <Calendar tasks={base} many={many} canEdit={(t) => can(t).edit} row={(t) => <TaskRow key={(t.projectId ?? '') + t.id} t={t} canStatus={can(t).move} linked={map.has(t.projectId ?? '')} who={many} />} />}
+    {view === 'calendar' && <Calendar tasks={base} many={many} canEdit={(t) => can(t).edit} row={(t) => <TaskRow key={taskKey(t)} t={t} canStatus={can(t).move} linked={map.has(t.projectId ?? '')} who={many} />} />}
     {edit && <TaskDialog task={edit} p={map.get(edit.projectId ?? '') ?? null} onClose={() => setEdit(null)} />}</>;
 }
 
@@ -79,6 +79,6 @@ export function Calendar({ tasks, many, canEdit, row }: { tasks: Task[]; many: b
     <div className="cal-names" aria-hidden="true">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d}>{d}</span>)}</div>
     <div className="cal">{days.map((d) => { const l = on(d), busy = l.filter(open).length; return <div key={d} data-day={d} className={`day${d.startsWith(month) ? '' : ' other'}${d === today() ? ' today' : ''}${d === day ? ' picked' : ''}${over === d ? ' over' : ''}`} onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(d); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(''); }} onDrop={(e) => { e.preventDefault(); if (drag && drag.dueDate !== d) void move(drag, d); setDrag(null); setOver(''); }}>
       <button type="button" className="day-n" aria-pressed={d === day} aria-label={`${dayText(d)}, ${l.length} ${l.length === 1 ? 'task' : 'tasks'}`} onClick={() => setDay(d)}>{Number(d.slice(8))}{l.length > 0 && <span className={`dot-n${busy && d < today() ? ' late' : busy ? '' : ' done'}`}>{l.length}</span>}</button>
-      <ul>{l.slice(0, 3).map((t) => <li key={(t.projectId ?? '') + t.id} draggable={canEdit(t)} onDragStart={(e) => { e.dataTransfer.setData('text/plain', t.title); e.dataTransfer.effectAllowed = 'move'; setDrag(t); }} onDragEnd={() => { setDrag(null); setOver(''); }} className={`cal-task p-${t.priority}${t.status === 'done' ? ' done' : ''}`}><TaskLink t={t}>{many ? `${t.assigneeName.split(' ')[0]}: ${t.title}` : t.title}</TaskLink></li>)}</ul>{l.length > 3 && <button type="button" className="more-day" onClick={() => setDay(d)}>{l.length - 3} more</button>}</div>; })}</div></section>
+      <ul>{l.slice(0, 3).map((t) => <li key={taskKey(t)} draggable={canEdit(t)} onDragStart={(e) => { e.dataTransfer.setData('text/plain', t.title); e.dataTransfer.effectAllowed = 'move'; setDrag(t); }} onDragEnd={() => { setDrag(null); setOver(''); }} className={`cal-task p-${t.priority}${t.status === 'done' ? ' done' : ''}`}><TaskLink t={t}>{many ? `${t.assigneeName.split(' ')[0]}: ${t.title}` : t.title}</TaskLink></li>)}</ul>{l.length > 3 && <button type="button" className="more-day" onClick={() => setDay(d)}>{l.length - 3} more</button>}</div>; })}</div></section>
     <section className="panel" aria-label={`Due ${dayText(day)}`}><header><h2>{day === today() ? 'Due today' : `Due ${dayText(day)}`}</h2><span className="soft">{picked.length}</span></header>{picked.length ? <ul className="tasks">{picked.map(row)}</ul> : <Empty>Nothing is due on this day.</Empty>}</section></>;
 }

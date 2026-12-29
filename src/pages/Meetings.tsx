@@ -3,10 +3,10 @@ import { collection, limit, orderBy, query } from 'firebase/firestore';
 import { useState, type FormEvent } from 'react';
 import { deleteMeeting, saveMeeting, stepToTask } from '../data';
 import { db } from '../firebase';
-import { ago, dayText, goodDay, today } from '../lib';
+import { ago, dayText, goodDay, today, COMPANY } from '../lib';
 import { useAct, useLive, useSession } from '../state';
 import type { Meeting, MeetingFields, NextStep, Project, Task } from '../types';
-import { Avatar, Btn, Confirm, Dialog, Empty, Field, MustNote, Problem, Skeleton } from '../ui';
+import { Avatar, Btn, Confirm, Dialog, Empty, Field, FormEnd, MustNote, Problem, Skeleton } from '../ui';
 import { StatusTag, TaskLink } from './Tasks';
 
 const longDay = (s: string) => new Date(`${s}T12:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -17,7 +17,7 @@ export function MeetingsTab({ p, tasks, canWrite }: { p: Project; tasks: Task[];
   const { me, find } = useSession(); const { act, busy } = useAct(); const [edit, setEdit] = useState<Meeting | 'new' | null>(null); const [make, setMake] = useState<{ m: Meeting; s: NextStep } | null>(null);
   const r = useLive<Meeting>(`meet:${p.id}`, () => query(collection(db, 'projects', p.id, 'meetings'), orderBy('day', 'desc'), limit(60)));
   const name = (id: string) => find(id)?.name ?? p.members[id]?.name ?? 'Someone who left';
-  const copy = (m: Meeting) => act(() => navigator.clipboard.writeText([`Meeting notes: ${p.name}`, longDay(m.day), [m.team.length ? `Aspire: ${m.team.map(name).join(', ')}` : '', m.client ? `${p.name}: ${m.client}` : ''].filter(Boolean).join('\n'), `What we discussed\n${m.notes}`, m.decided && `What we decided\n${m.decided}`,
+  const copy = (m: Meeting) => act(() => navigator.clipboard.writeText([`Meeting notes: ${p.name}`, longDay(m.day), [m.team.length ? `${COMPANY}: ${m.team.map(name).join(', ')}` : '', m.client ? `${p.name}: ${m.client}` : ''].filter(Boolean).join('\n'), `What we discussed\n${m.notes}`, m.decided && `What we decided\n${m.decided}`,
     m.steps.length && `Next steps\n${m.steps.map((s, i) => `${i + 1}. ${s.t}${s.a ? ` (${name(s.a)}${s.d ? `, by ${dayText(s.d)}` : ''})` : ''}`).join('\n')}`].filter(Boolean).join('\n\n')), 'Copied. Paste it into an email or WhatsApp.');
   return <section aria-label="Meeting notes"><header className="tab-head"><div><h2>Meeting notes</h2><p className="soft">What was discussed and agreed after each client meeting.</p></div>{canWrite && <Btn look="main" onClick={() => setEdit('new')}><Plus size={18} aria-hidden="true" />Add meeting notes</Btn>}</header>
     {r.error ? <Problem>{r.error}</Problem> : r.loading ? <Skeleton n={2} /> : !r.data.length ? <div className="panel"><Empty>No meeting notes yet.{canWrite ? ' Add them after the next client meeting, so everyone knows what was agreed.' : ''}</Empty></div>
@@ -61,5 +61,5 @@ function StepDialog({ p, m, s, onClose }: { p: Project; m: Meeting; s: NextStep;
   const { me, find } = useSession(); const { act, busy } = useAct(); const [who, setWho] = useState(s.a); const [due, setDue] = useState(s.d); const [tried, setTried] = useState(false);
   const save = async (e: FormEvent) => { e.preventDefault(); setTried(true); const x = find(who); if (!x || !goodDay(due)) return; if ((await act(() => stepToTask(db, me, p, m, s.id, x, due), x.id === me.id ? 'Task added' : `Task given to ${x.name}`)).ok) onClose(); };
   return <Dialog title="Make a task" onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote /><p><b>{s.t}</b></p><div className="pair"><Field must label="Who" error={tried && !who ? 'Choose a person.' : ''}>{(a) => <select {...a} data-autofocus value={who} onChange={(e) => setWho(e.target.value)}><option value="">Choose a person</option>{p.memberIds.filter((i) => find(i)?.active).map((i) => <option key={i} value={i}>{find(i)?.name}{i === me.id ? ' (you)' : ''}</option>)}</select>}</Field>
-    <Field must label="Due date" error={tried && !goodDay(due) ? 'Choose a date.' : ''}>{(a) => <input {...a} type="date" max="2099-12-31" value={due} onChange={(e) => setDue(e.target.value)} />}</Field></div></div><footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>Add task</Btn></footer></form></Dialog>;
+    <Field must label="Due date" error={tried && !goodDay(due) ? 'Choose a date.' : ''}>{(a) => <input {...a} type="date" max="2099-12-31" value={due} onChange={(e) => setDue(e.target.value)} />}</Field></div></div><FormEnd onClose={onClose} off={busy}>Add task</FormEnd></form></Dialog>;
 }

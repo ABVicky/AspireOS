@@ -1,15 +1,15 @@
-import { CalendarRange, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarRange } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { addMonths, health, monthName, monthOf, ownerNames, sumMade, thisMonth, type Made } from '../lib';
 import type { Project } from '../types';
-import { BrandMark, Btn, OutputMark, part, StageTag, TwoBar } from '../ui';
+import { BrandMark, Btn, OutputMark, part, StageTag, Stepper, TwoBar } from '../ui';
 import { isOwn, OUTPUTS, type Output } from '../work';
 
 const inWords = (x: { size: number; planned: number; done: number; left: number }) => `${x.done} done, ${x.planned - x.done} planned, ${x.left} still to plan`;
 /** Steps through months. The arrows keep their place, so they can be pressed again and again. */
 function MonthHead({ m, set, say, children }: { m: string; set: (m: string) => void; say: string; children?: ReactNode }) {
-  return <header><div className="month-name"><button type="button" className="icon-btn" aria-label="Previous month" onClick={() => set(addMonths(m, -1))}><ChevronLeft size={20} /></button><h2 aria-live="polite">{monthName(m)}</h2><button type="button" className="icon-btn" aria-label="Next month" onClick={() => set(addMonths(m, 1))}><ChevronRight size={20} /></button></div>
+  return <header><Stepper what="month" name={monthName(m)} back={() => set(addMonths(m, -1))} next={() => set(addMonths(m, 1))} />
     <p className="month-say">{say}</p><span className="legend" aria-hidden="true"><i className="k-done" />Done<i className="k-plan" />Planned<i />Still to plan</span>{children}</header>;
 }
 const Count = ({ x }: { x: ReturnType<typeof sumMade> }) => x.size ? <><span aria-hidden="true"><b key={x.done} className="roll">{x.done}</b> of {x.size}</span><span className="sr">{inWords(x)}</span><TwoBar {...x} /></> : <span className="none" aria-label="None">-</span>;

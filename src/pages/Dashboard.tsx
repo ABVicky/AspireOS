@@ -1,13 +1,13 @@
-import { CalendarCheck, CalendarClock, ChevronLeft, ChevronRight, CircleCheckBig, Clock, Eye, Gauge, Minus, Star, TrendingDown, TrendingUp, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CircleCheckBig, Clock, Eye, Gauge, Minus, Star, TrendingDown, TrendingUp, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import { useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AGENCY, brandOf, dayText, monthName, OPEN, statusText, today } from '../lib';
+import { AGENCY, brandOf, dayText, monthName, OPEN, statusText, today, taskKey } from '../lib';
 import { Slide, usePhone } from '../motion';
 import { before, count, daysFrom, finishedIn, finishedOn, groups, heading, lines, margin, middle, monthsTo, move, onTime, pace, pieces, rate, shift, spanOf, timing, type By, type Count, type Line, type Span } from '../review';
-import { useDoneSince, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
+import { HALF_YEAR, useDoneSince, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
 import { useSession } from '../state';
 import type { Person, Project, Task } from '../types';
-import { Avatar, BrandMark, Btn, Empty, fill, Loading, PageTitle, Panel, PlatformMark, Problem } from '../ui';
+import { Avatar, BrandMark, Btn, Empty, fill, Loading, PageTitle, Panel, PlatformMark, Problem, Stepper } from '../ui';
 import { workOf } from '../work';
 import { TaskRow } from './Tasks';
 
@@ -18,7 +18,6 @@ const some = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const range = (s: Span) => s.from === s.to ? dayText(s.from) : s.from.slice(0, 7) === s.to.slice(0, 7) ? `${+s.from.slice(8)} to ${dayText(s.to)}` : `${dayText(s.from)} to ${dayText(s.to)}`;
 const inWords = (x: Count) => x.done ? `${x.done} finished, ${x.onTime} on time, ${x.late} late` : 'Nothing finished';
 const kindOf = (t: Task) => workOf(t.kind)?.label ?? OTHER;
-const idOf = (t: Task) => (t.projectId ?? '') + t.id;
 const isLate = (t: Task) => t.status !== 'done' && t.dueDate < today();
 function nameOf(by: By, s: Span) {
   if (by === 'month') return monthName(s.from.slice(0, 7));
@@ -27,7 +26,7 @@ function nameOf(by: By, s: Span) {
   return s.from === now ? 'Today' : s.from === last ? 'Yesterday' : local(s.from, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 /** The period in the address. A wrong or future date means today. */
-function viewOf(sp: URLSearchParams) {
+export function viewOf(sp: URLSearchParams) {
   const by = VIEWS.find(([k]) => k === sp.get('by'))?.[0] ?? 'month', asked = sp.get('on') ?? '';
   return { by, on: /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(asked) && asked < today() ? asked : today() };
 }
@@ -36,11 +35,11 @@ function viewOf(sp: URLSearchParams) {
 export function DashboardPage() {
   const { me, people } = useSession(); const [sp, setSp] = useSearchParams(); const boss = me.role === 'management', lead = me.role === 'manager';
   const wide = (boss || lead) && sp.get('of') !== 'me'; const { by, on } = viewOf(sp);
-  const projects = useProjects(), mine = useTasksOf(me.id), team = useTeamTasks(wide), open = useOpenTasks(boss && wide);
+  const projects = useProjects(), mine = useTasksOf(me.id, HALF_YEAR, on), team = useTeamTasks(wide, HALF_YEAR, on), open = useOpenTasks(boss && wide);
   // Enough finished work for the period, the one before it and the six weeks of the chart.
   const done = useDoneSince(boss && wide ? spanOf('month', by === 'month' ? move('month', on, -1) : move('week', on, -6)).from : null);
   const show = (all: boolean) => { const n = new URLSearchParams(sp); if (all) n.delete('of'); else n.set('of', 'me'); setSp(n, { replace: true }); };
-  const tasks = [...new Map((!wide ? mine.data : boss ? [...done.data, ...open.data] : [...team.data, ...mine.data]).map((t) => [idOf(t), t])).values()];
+  const tasks = [...new Map((!wide ? mine.data : boss ? [...done.data, ...open.data] : [...team.data, ...mine.data]).map((t) => [taskKey(t), t])).values()];
   const from = wide ? boss ? [projects, open, done] : [projects, team, mine] : [projects, mine]; const error = from.map((x) => x.error).find(Boolean);
   const group = !wide ? undefined : boss ? people.filter((x) => x.active) : people.filter((x) => x.active && (x.managerId === me.id || x.id === me.id));
   return <><header className="page"><div><PageTitle>{!wide ? 'Your dashboard' : boss ? 'Agency dashboard' : 'Team dashboard'}</PageTitle><p className="soft">{!wide ? 'How your own work is going.' : boss ? 'How work is going across every brand and team.' : 'How work is going for you and the people who report to you.'}</p></div>
@@ -63,7 +62,7 @@ export function Dashboard({ p, group, tasks, canOpen, brands: listed, loading }:
   const bars = parts.map((c): Bar => ({ span: c, x: count(tasks, c), top: by === 'month' ? `${+c.from.slice(8)}${c.to === c.from ? '' : `-${+c.to.slice(8)}`}` : local(c.from, { weekday: 'short' }), full: by === 'month' ? range(c) : local(c.from, { weekday: 'long', day: 'numeric', month: 'long' }), on: by === 'day' && c.from === on }));
   const steps = <Panel title={by === 'month' ? 'Week by week' : by === 'week' ? 'Day by day' : `The week of ${range(spanOf('week', on))}`} side={<Key />}><Columns key={`${by}${parts[0].from}`} bars={bars} head={by === 'month' ? 'Week' : 'Day'} pick={(d) => go(by === 'month' ? 'week' : 'day', d)} /></Panel>;
   return <><div className="dash-bar"><Slide className="tabs views" role="group" aria-label="Show numbers by">{VIEWS.map(([k, t]) => <button key={k} type="button" aria-pressed={by === k} onClick={() => go(k, on)}>{t}</button>)}</Slide>
-      <div className="month-name"><button type="button" className="icon-btn" aria-label={`Previous ${by}`} onClick={() => go(by, move(by, on, -1))}><ChevronLeft size={20} /></button><h2 aria-live="polite">{name}</h2><button type="button" className="icon-btn" aria-label={`Next ${by}`} disabled={s.to >= today()} onClick={() => go(by, move(by, on, 1))}><ChevronRight size={20} /></button></div>
+      <Stepper what={by} name={name} back={() => go(by, move(by, on, -1))} next={() => go(by, move(by, on, 1))} last={s.to >= today()} />
       {!running && <Btn small onClick={() => go(by, today())}>{by === 'day' ? 'Today' : `This ${by}`}</Btn>}</div>
     {loading ? <Loading /> : <><ul className="tiles six" key={`${by} ${on}`}>
       <Tile label="Tasks finished" value={x.done} note={change || (running ? 'So far' : '')} />
@@ -79,8 +78,8 @@ export function Dashboard({ p, group, tasks, canOpen, brands: listed, loading }:
     {by !== 'day' && <Breakdown {...{ tasks, s, prev, group, canOpen, than }} was={!!was} />}
     {by === 'month' ? <><div className="cols dash"><Pace tasks={tasks} on={on} last={last} was={!!was} /><Timing done={done} /></div><div className="cols dash">{steps}<Weekdays done={done} /></div></>
       : by === 'week' ? <div className="cols dash">{steps}<Timing done={done} /></div> : steps}
-    {by === 'day' && <><Panel title={running ? 'Finished today' : 'Finished this day'} side={<span className="soft">{done.length}</span>}>{done.length ? <ul className="tasks">{done.map((t) => <TaskRow key={idOf(t)} t={t} canStatus={false} linked={canOpen.has(t.projectId ?? '')} who={!!group} />)}</ul> : <Empty>{running ? 'Nothing finished yet today.' : 'Nothing was finished on this day.'}</Empty>}</Panel>
-      {left > 0 && <Panel title={running ? 'Still to finish today' : 'Was due, still open'} side={<span className="soft">{left}</span>}><ul className="tasks">{tasks.filter((t) => t.dueDate === on && t.status !== 'done').map((t) => <TaskRow key={idOf(t)} t={t} canStatus={mine} linked={canOpen.has(t.projectId ?? '')} who={!!group} />)}</ul></Panel>}</>}
+    {by === 'day' && <><Panel title={running ? 'Finished today' : 'Finished this day'} side={<span className="soft">{done.length}</span>}>{done.length ? <ul className="tasks">{done.map((t) => <TaskRow key={taskKey(t)} t={t} canStatus={false} linked={canOpen.has(t.projectId ?? '')} who={!!group} />)}</ul> : <Empty>{running ? 'Nothing finished yet today.' : 'Nothing was finished on this day.'}</Empty>}</Panel>
+      {left > 0 && <Panel title={running ? 'Still to finish today' : 'Was due, still open'} side={<span className="soft">{left}</span>}><ul className="tasks">{tasks.filter((t) => t.dueDate === on && t.status !== 'done').map((t) => <TaskRow key={taskKey(t)} t={t} canStatus={mine} linked={canOpen.has(t.projectId ?? '')} who={!!group} />)}</ul></Panel>}</>}
     {running && open.length > 0 && <div className="cols dash"><Ahead open={open} /><Stages open={open} late={late} /></div>}</>}
   </>;
 }

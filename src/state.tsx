@@ -1,22 +1,37 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, collectionGroup, doc, getDoc, onSnapshot, query, where, type Query } from 'firebase/firestore';
 import { CircleCheckBig, TriangleAlert } from 'lucide-react';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { claimInvite } from './data';
 import { auth, db } from './firebase';
 import { errorText } from './lib';
 import type { Department, JoinRequest, Person, PersonFields } from './types';
 
-/** Live list from Firestore. `key` says when to start a new subscription; null means "not needed". */
-export function useLive<T>(key: string | null, make: () => Query) {
-  const [state, set] = useState<{ key: string | null; data: T[]; loading: boolean; error: string }>({ key: null, data: [], loading: true, error: '' });
+export interface Live<T> { data: T[]; loading: boolean; error: string }
+interface Entry { state: Live<unknown>; users: Set<() => void>; stop: () => void; timer?: ReturnType<typeof setTimeout> }
+const IDLE: Live<never> = { data: [], loading: false, error: '' }, LOADING: Live<never> = { data: [], loading: true, error: '' };
+const lists = new Map<string, Entry>();
+/** How long a list stays open after the last page using it closes. Going back to a page then shows it at once, without paying to read it again. */
+const KEEP = 5 * 60_000;
+function drop(key: string, e: Entry) { clearTimeout(e.timer); e.stop(); if (lists.get(key) === e) lists.delete(key); }
+/** On sign in and sign out, so nobody sees lists from the person before. */
+const dropAll = () => lists.forEach((e, key) => drop(key, e));
+function follow(key: string, make: () => Query, tell: () => void) {
+  let e = lists.get(key);
+  if (!e) {
+    const x: Entry = e = { state: LOADING, users: new Set(), stop: () => {} }; lists.set(key, x);
+    const set = (state: Live<unknown>) => { x.state = state; x.users.forEach((f) => f()); };
+    x.stop = onSnapshot(make(), (s) => set({ data: s.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })), loading: false, error: '' }),
+      (err) => { if (!x.users.size) { drop(key, x); return; } console.error(key, err); set({ data: [], loading: false, error: errorText(err) }); });
+  }
+  const mine = e; clearTimeout(mine.timer); mine.users.add(tell);
+  return () => { mine.users.delete(tell); if (mine.users.size || lists.get(key) !== mine) return; if (mine.state.error) drop(key, mine); else mine.timer = setTimeout(() => drop(key, mine), KEEP); };
+}
+/** Live list from Firestore. Everything on screen that asks for the same `key` shares one connection; null means "not needed". */
+export function useLive<T>(key: string | null, make: () => Query): Live<T> {
   const maker = useRef(make); maker.current = make;
-  useEffect(() => {
-    if (!key) return;
-    return onSnapshot(maker.current(), (s) => set({ key, data: s.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }) as T), loading: false, error: '' }),
-      (e) => { console.error(key, e); set({ key, data: [], loading: false, error: errorText(e) }); });
-  }, [key]);
-  return key === null ? { data: [] as T[], loading: false, error: '' } : state.key === key ? state : { data: [] as T[], loading: true, error: '' };
+  const join = useCallback((tell: () => void) => key === null ? () => {} : follow(key, () => maker.current(), tell), [key]);
+  return useSyncExternalStore(join, () => (key === null ? IDLE : lists.get(key)?.state ?? LOADING) as Live<T>);
 }
 
 type Phase = 'loading' | 'signed-out' | 'verify' | 'no-access' | 'ready';
@@ -29,7 +44,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [me, setMe] = useState<Person | null>(null);
   const [tick, setTick] = useState(0);
-  useEffect(() => onAuthStateChanged(auth, (u) => { setUser(u); setMe(null); setPhase(!u ? 'signed-out' : u.emailVerified ? 'loading' : 'verify'); setTick((t) => t + 1); }), []);
+  useEffect(() => onAuthStateChanged(auth, (u) => { dropAll(); setUser(u); setMe(null); setPhase(!u ? 'signed-out' : u.emailVerified ? 'loading' : 'verify'); setTick((t) => t + 1); }), []);
   useEffect(() => {
     if (!user?.emailVerified) return;
     let stop = () => {}, gone = false;
@@ -65,7 +80,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setPhase(auth.currentUser.emailVerified ? 'loading' : 'verify'); setTick((t) => t + 1);
   }, []);
   const value = useMemo<Session>(() => {
-    const byName = [...people.data].sort((a, b) => a.name.localeCompare(b.name));
+    const byName = [...people.data].sort((a, b) => a.name.localeCompare(b.name)), byId = new Map(byName.map((p) => [p.id, p])), depts = new Map(departments.data.map((d) => [d.id, d.name]));
     return {
       phase: phase === 'ready' && (people.loading || departments.loading) ? 'loading' : phase,
       switchedOff: me?.active === false, user, me: me!, people: byName, departments: [...departments.data].sort((a, b) => a.order - b.order),
@@ -74,8 +89,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       given: incoming.data.filter((r) => r.status === 'assigned' && !r.seen),
       answered: sent.data.filter((r) => ['accepted', 'declined'].includes(r.status) && !r.seen),
       recheck, leave: () => signOut(auth),
-      deptName: (id) => departments.data.find((d) => d.id === id)?.name ?? 'Management',
-      find: (id) => people.data.find((p) => p.id === id),
+      deptName: (id) => depts.get(id ?? '') ?? 'Management',
+      find: (id) => byId.get(id),
     };
   }, [phase, user, me, people, departments, incoming, sent, recheck]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
