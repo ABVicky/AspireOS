@@ -37,13 +37,13 @@ function useWork(key: string | null, who: QueryFieldFilterConstraint[], months: 
 }
 export function useTasksOf(personId: string | null, months = RECENT, on?: string) {
   const { me } = useSession(); const direct = personId === me.id || me.role === 'management';
-  return useWork(personId && `tasks:${personId}:${direct ? 'all' : me.id}`, [...(direct ? [] : [where('assigneeManagerId', '==', me.id)]), where('assigneeId', '==', personId)], months, on);
+  return useWork(personId && `tasks:${personId}:${direct ? 'all' : me.id}`, [...(direct ? [] : [where('assigneeManagerIds', 'array-contains', me.id)]), where('assigneeId', '==', personId)], months, on);
 }
 /** Tasks of everyone who reports to the signed-in manager. */
-export function useTeamTasks(on = true, months = RECENT, day?: string) { const { me } = useSession(); return useWork(on && me.role === 'manager' ? `teamtasks:${me.id}` : null, [where('assigneeManagerId', '==', me.id)], months, day); }
+export function useTeamTasks(on = true, months = RECENT, day?: string) { const { me } = useSession(); return useWork(on && me.role === 'manager' ? `teamtasks:${me.id}` : null, [where('assigneeManagerIds', 'array-contains', me.id)], months, day); }
 /** Tasks the signed-in person gave to others or made for themselves. */
 export function useGivenTasks(on: boolean) { const { me } = useSession(); return useWork(on ? `given:${me.id}` : null, [where('createdBy', '==', me.id)], HALF_YEAR); }
 export function useActivity(n: number) {
   const { me } = useSession(); const g = collectionGroup(db, 'activity');
-  return useLive<Activity>(me.role === 'employee' ? null : `activity:${me.role}:${me.id}:${n}`, () => me.role === 'management' ? query(g, orderBy('createdAt', 'desc'), limit(n)) : query(g, where('actorManagerId', '==', me.id), orderBy('createdAt', 'desc'), limit(n)));
+  return useLive<Activity>(me.role === 'employee' ? null : `activity:${me.role}:${me.id}:${n}`, () => me.role === 'management' ? query(g, orderBy('createdAt', 'desc'), limit(n)) : query(g, where('actorManagerIds', 'array-contains', me.id), orderBy('createdAt', 'desc'), limit(n)));
 }

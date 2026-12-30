@@ -35,7 +35,7 @@ export function MoreTime({ t }: { t: Task }) {
 }
 function TimeDialog({ t, p, onClose }: { t: Task; p?: Project; onClose: () => void }) {
   const { me, find } = useSession(), { act, busy } = useAct(); const [want, setWant] = useState(''); const [why, setWhy] = useState(''); const [tried, setTried] = useState(false);
-  const badDay = !goodDay(want) ? 'Choose a date.' : want <= t.dueDate || want < today() ? 'Choose a later date.' : '', badWhy = why.trim().length < 3 ? 'Say why you need more time.' : '', who = p ? p.ownerIds.filter((i) => i !== me.id).map((i) => p.members[i]?.name).join(' or ') : find(me.managerId ?? '')?.name;
+  const badDay = !goodDay(want) ? 'Choose a date.' : want <= t.dueDate || want < today() ? 'Choose a later date.' : '', badWhy = why.trim().length < 3 ? 'Say why you need more time.' : '', who = p ? p.ownerIds.filter((i) => i !== me.id).map((i) => p.members[i]?.name).join(' or ') : me.managerIds.map((i) => find(i)?.name).filter(Boolean).join(' or ');
   const save = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (badDay || badWhy) return; if ((await act(() => askTime(db, me, p, t, want, why.trim()), 'Request sent')).ok) onClose(); };
   return <Dialog title="Ask for more time" onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote /><p><b>{t.title}</b><br /><span className="soft">Due {dayText(t.dueDate)}. {who || 'Management'} will answer.</span></p>
     <Field must label="New date" error={tried ? badDay : ''}>{(a) => <input {...a} data-autofocus type="date" max="2099-12-31" value={want} onChange={(e) => setWant(e.target.value)} />}</Field>

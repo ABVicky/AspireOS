@@ -168,7 +168,7 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
   const bad = { title: f.title.trim().length < 2 ? 'Say what needs doing.' : '', dueDate: !goodDay(f.dueDate) ? 'Choose a date.' : '', who: !f.assigneeId ? 'Choose a person.' : '' };
   const save = async (e: FormEvent) => {
     e.preventDefault(); setTried(true); if (bad.title || bad.dueDate || bad.who) return;
-    const v = { ...f, size: judge ? f.size : 'medium' as Size, title: f.title.trim(), details: f.details.trim() }, who = find(f.assigneeId) ?? { name: task?.assigneeName ?? '', managerId: null };
+    const v = { ...f, size: judge ? f.size : 'medium' as Size, title: f.title.trim(), details: f.details.trim() }, who = find(f.assigneeId) ?? { name: task?.assigneeName ?? '', managerIds: [] };
     if ((await act<unknown>(() => task ? editTask(db, me, task, v, who, judge) : addTask(db, me, p, v, find(f.assigneeId)!, withSteps ? work?.steps : []), task ? 'Task saved' : f.assigneeId === me.id ? 'Task added' : `Task given to ${who.name}`)).ok) onClose();
   };
   if (sure && task) return <Confirm title="Delete this task?" text={<>"{task.title}" will be removed for everyone. This cannot be undone.</>} action="Delete task" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteTask(db, me, task), 'Task deleted')).ok) onClose(); }} />;

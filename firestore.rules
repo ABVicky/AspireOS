@@ -15,6 +15,8 @@ service cloud.firestore {
         && exists(/databases/$(db)/documents/users/$(uid()))
         && me().active == true;
     }
+    // Everyone this person reports to. The older form, one `managerId`, is read until management's app has moved it (see moveManagers in src/data.ts).
+    function managersOf(u) { return u.get('managerIds', u.get('managerId', null) == null ? [] : [u.managerId]); }
     function isManagement() { return isActive() && me().role == 'management'; }
 
     // ---------- the project ----------
@@ -50,18 +52,22 @@ service cloud.firestore {
       allow delete: if isManagement() || (signedIn() && request.auth.token.email == email);
     }
     function validPerson(d) {
-      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerId', 'jobTitle', 'active', 'createdAt', 'photo'])
+      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerIds', 'jobTitle', 'active', 'createdAt', 'photo'])
         && text(d.name, 2, 80)
         && text(d.jobTitle, 0, 80)
         && d.email is string && d.email == d.email.lower()
         && d.role in ['management', 'manager', 'employee']
         && (d.role == 'management'
-            ? d.departmentId == null && d.managerId == null
+            ? d.departmentId == null && d.managerIds == []
             : exists(/databases/$(db)/documents/departments/$(d.departmentId))
-              && (d.managerId == null || (d.role == 'employee'
-                  && userDoc(d.managerId).role == 'manager'
-                  && userDoc(d.managerId).departmentId == d.departmentId)));
+              && (d.managerIds == [] || (d.role == 'employee' && areManagers(d.managerIds))));
     }
+    // Up to five different managers, from any department.
+    function areManagers(l) {
+      return l is list && l.size() <= 5 && l.toSet().size() == l.size()
+        && isManager(l, 0) && isManager(l, 1) && isManager(l, 2) && isManager(l, 3) && isManager(l, 4);
+    }
+    function isManager(l, i) { return l.size() <= i || userDoc(l[i]).role == 'manager'; }
 
     match /users/{id} {
       allow get: if (signedIn() && uid() == id) || isActive();
@@ -80,10 +86,10 @@ service cloud.firestore {
     function picture(v) { return v is string && v.size() <= 40000 && (v == '' || v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
     function matchesInvite(d) {
       let i = get(/databases/$(db)/documents/invites/$(request.auth.token.email)).data;
-      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerId', 'jobTitle', 'active', 'createdAt'])
+      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerIds', 'jobTitle', 'active', 'createdAt'])
         && d.email == request.auth.token.email
         && d.name == i.name && d.role == i.role && d.departmentId == i.departmentId
-        && d.managerId == i.managerId && d.jobTitle == i.jobTitle && d.active == true
+        && d.managerIds == managersOf(i) && d.jobTitle == i.jobTitle && d.active == true
         && d.createdAt == request.time
         // An invitation works once.
         && !existsAfter(/databases/$(db)/documents/invites/$(request.auth.token.email));
@@ -145,7 +151,7 @@ service cloud.firestore {
         && d.createdAt == request.time && d.updatedAt == request.time;
     }
     // Managers, and people in a department without one, can be given a brand.
-    function canManage(t) { return t.active == true && (t.role == 'manager' || (t.role == 'employee' && t.managerId == null)); }
+    function canManage(t) { return t.active == true && (t.role == 'manager' || (t.role == 'employee' && managersOf(t) == [])); }
     function memberLine(m, t, kind) {
       return m.keys().hasOnly(['name', 'departmentId', 'kind', 'joinedAt'])
         && m.name == t.name && m.departmentId == t.departmentId && m.kind == kind && m.joinedAt == request.time;
@@ -165,7 +171,7 @@ service cloud.firestore {
       let t = userDoc(who);
       return o.stage == 'active'
         && changed().hasOnly(['memberIds', 'ownerIds', 'members', 'updatedAt'])
-        && (own ? me().role == 'management' && canManage(t) : isOwner(o) && t.active == true && t.managerId == uid())
+        && (own ? me().role == 'management' && canManage(t) : isOwner(o) && t.active == true && uid() in managersOf(t))
         && n.ownerIds == (own ? o.ownerIds.concat([who]) : o.ownerIds) && (!own || !(who in o.ownerIds))
         && n.memberIds == (who in o.memberIds ? o.memberIds : o.memberIds.concat([who])) && (own || !(who in o.memberIds))
         && n.members.diff(o.members).affectedKeys().hasOnly([who])
@@ -252,16 +258,16 @@ service cloud.firestore {
       allow create: if isActive() && (validRequest(pid, toId, request.resource.data) || assignment(pid, toId, request.resource.data));
       allow update: if isActive() && (
         (resource.data.status != 'pending' && validRequest(pid, toId, request.resource.data)) || assignment(pid, toId, request.resource.data)
-        || answers(pid, toId) || withdraws(pid) || marksSeen() || movesManager(['toManagerId', 'fromManagerId', 'projectName'])
+        || answers(pid, toId) || withdraws(pid) || marksSeen() || movesManager(['toManagerIds', 'toManagerId', 'projectName'])
       );
     }
     function requestShape(pid, toId, r, p, t) {
-      return r.keys().hasOnly(['projectId', 'projectName', 'fromId', 'fromName', 'fromManagerId',
-             'toId', 'toName', 'toManagerId', 'toDepartmentId', 'kind', 'message', 'status', 'declineReason', 'seen', 'createdAt', 'respondedAt'])
+      return r.keys().hasOnly(['projectId', 'projectName', 'fromId', 'fromName',
+             'toId', 'toName', 'toManagerIds', 'toDepartmentId', 'kind', 'message', 'status', 'declineReason', 'seen', 'createdAt', 'respondedAt'])
         && r.projectId == pid && r.projectName == p.name
-        && r.fromId == uid() && r.fromName == me().name && r.fromManagerId == me().managerId
+        && r.fromId == uid() && r.fromName == me().name
         && r.toId == toId && toId != uid() && t.active == true && t.role != 'management'
-        && r.toName == t.name && r.toManagerId == t.managerId && r.toDepartmentId == t.departmentId
+        && r.toName == t.name && r.toManagerIds == managersOf(t) && r.toDepartmentId == t.departmentId
         && text(r.message, 0, 500) && r.declineReason == '' && r.seen == false && r.createdAt == request.time;
     }
     function validRequest(pid, toId, r) {
@@ -316,7 +322,7 @@ service cloud.firestore {
         && request.resource.data.projectName == project(pid).name
         && validTask(pid, tid, request.resource.data) && assigneeOk(pid, request.resource.data);
       allow update: if isActive() && (
-        movesManager(['assigneeManagerId', 'projectName'])
+        movesManager(['assigneeManagerIds', 'assigneeManagerId', 'projectName'])
         || (project(pid).stage == 'active' && onProject(pid) && (countsComment()
           || (changed().hasOnly(['postedOn', 'liveLink']) && isTeam(project(pid)) && validTask(pid, tid, request.resource.data))
           || (validTask(pid, tid, request.resource.data) && doneTimeOk() && sentTimeOk() && talkCounts() && reviewOk(pid)
@@ -327,7 +333,7 @@ service cloud.firestore {
       allow delete: if isActive() && project(pid).stage == 'active' && managesTask(pid)
         && !(tid in getAfter(projectPath(pid)).data.tasks);
     }
-    function managerFields() { return ['title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId', 'dueDate', 'status', 'completedAt', 'priority', 'steps', 'kind', 'platform', 'sentAt', 'comments', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns']; }
+    function managerFields() { return ['title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerIds', 'dueDate', 'status', 'completedAt', 'priority', 'steps', 'kind', 'platform', 'sentAt', 'comments', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns']; }
     function doerFields() { return ['status', 'completedAt', 'steps', 'sentAt', 'comments', 'postedOn', 'liveLink', 'firstSent']; }
     // Reward points are worked out from these, so nobody can change them in their own favour. `judge` is a manager of the work who did not do it.
     // Only what changed is looked at, to stay within the limit on how much one save may check.
@@ -368,7 +374,7 @@ service cloud.firestore {
     }
     function talkCounts() { return !changed().hasAny(['comments']) || request.resource.data.comments == resource.data.comments + 1; }
     function doneTimeOk() { return finishTime(request.resource.data.status == 'done', resource.data.status == 'done'); }
-    function reassigned() { return changed().hasAny(['assigneeId', 'assigneeName', 'assigneeManagerId']); }
+    function reassigned() { return changed().hasAny(['assigneeId', 'assigneeName', 'assigneeManagerIds']); }
     function countsComment() { return changed().hasOnly(['comments']) && request.resource.data.comments == resource.data.comments + 1; }
     function newTask(t) {
       return t.get('agreedDue', t.dueDate) == t.dueDate && t.get('givenAt', request.time) == request.time && t.get('firstSent', null) == null && t.get('returns', 0) == 0
@@ -378,7 +384,7 @@ service cloud.firestore {
         && t.sentAt == null && t.postedOn == '' && t.liveLink == '';
     }
     function taskShape(t) {
-      return t.keys().hasOnly(['projectId', 'projectName', 'title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId',
+      return t.keys().hasOnly(['projectId', 'projectName', 'title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerIds', 'assigneeManagerId',
              'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns'])
         && t.get('size', 'medium') in ['small', 'medium', 'large'] && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
         && (t.kind in workKinds() || ownKind(t.kind)) && (t.platform == '' || t.platform in platforms())
@@ -392,7 +398,7 @@ service cloud.firestore {
     }
     function realPerson(t) {
       let a = userDoc(t.assigneeId);
-      return a.active == true && t.assigneeName == a.name && t.assigneeManagerId == a.managerId;
+      return a.active == true && t.assigneeName == a.name && t.assigneeManagerIds == managersOf(a);
     }
     // New assignees must be active and on the project. Work that stays with someone who has
     // since left, moved or changed name can still be finished or edited.
@@ -408,18 +414,18 @@ service cloud.firestore {
       allow read: if isActive() && followsTask(resource.data);
       allow create: if isActive() && newTask(request.resource.data) && agencyTask(request.resource.data) && mayGive(request.resource.data);
       allow update: if isActive() && (
-        movesManager(['assigneeManagerId'])
+        movesManager(['assigneeManagerIds', 'assigneeManagerId'])
         || (followsTask(resource.data) && countsComment())
         || (agencyTask(request.resource.data) && doneTimeOk() && sentTimeOk() && talkCounts() && (!reassigned() || mayGive(request.resource.data))
-            && pointsOk(resource.data.assigneeId != uid() && (me().role == 'management' || resource.data.assigneeManagerId == uid()))
+            && pointsOk(resource.data.assigneeId != uid() && (me().role == 'management' || uid() in resource.data.assigneeManagerIds))
             && ((managesAgencyTask() && changed().hasOnly(managerFields())) || (resource.data.assigneeId == uid() && changed().hasOnly(doerFields()))))
       );
       allow delete: if isActive() && managesAgencyTask();
     }
     function agencyTask(t) { return taskShape(t) && t.projectId == null && t.projectName == ''; }
-    function mayGive(t) { return realPerson(t) && (t.assigneeId == uid() || me().role == 'management' || t.assigneeManagerId == uid()); }
-    function managesAgencyTask() { return resource.data.createdBy == uid() || resource.data.assigneeManagerId == uid() || me().role == 'management'; }
-    function followsTask(t) { return t.assigneeId == uid() || t.assigneeManagerId == uid() || t.createdBy == uid() || me().role == 'management'; }
+    function mayGive(t) { return realPerson(t) && (t.assigneeId == uid() || me().role == 'management' || uid() in t.assigneeManagerIds); }
+    function managesAgencyTask() { return resource.data.createdBy == uid() || uid() in resource.data.assigneeManagerIds || me().role == 'management'; }
+    function followsTask(t) { return t.assigneeId == uid() || uid() in t.assigneeManagerIds || t.createdBy == uid() || me().role == 'management'; }
 
     // ---------- comments on a task ----------
     // They stay as a record: nobody can change or remove one.
@@ -434,7 +440,7 @@ service cloud.firestore {
     }
     match /projects/{pid}/tasks/{tid}/comments/{id} {
       function path() { return /databases/$(db)/documents/projects/$(pid)/tasks/$(tid); }
-      allow read: if isActive() && (onProject(pid) || get(path()).data.assigneeManagerId == uid());
+      allow read: if isActive() && (onProject(pid) || uid() in get(path()).data.assigneeManagerIds);
       allow create: if isActive() && project(pid).stage == 'active' && onProject(pid) && newComment(path());
     }
     match /tasks/{tid}/comments/{id} {
@@ -446,23 +452,26 @@ service cloud.firestore {
     match /activity/{id} {
       allow create: if isActive() && ownLogLine(request.resource.data)
         && request.resource.data.projectId == null && request.resource.data.projectName == '';
+      allow update: if isActive() && olderLine();
     }
+    // Only an older line's one manager is turned into a list. What it says never changes.
+    function olderLine() { return 'actorManagerId' in resource.data && movesManager(['actorManagerIds', 'actorManagerId']); }
     function ownLogLine(a) {
-      return a.keys().hasOnly(['projectId', 'projectName', 'actorId', 'actorName', 'actorManagerId', 'text', 'createdAt'])
-        && a.actorId == uid() && a.actorName == me().name && a.actorManagerId == me().managerId
+      return a.keys().hasOnly(['projectId', 'projectName', 'actorId', 'actorName', 'actorManagerIds', 'text', 'createdAt'])
+        && a.actorId == uid() && a.actorName == me().name && a.actorManagerIds == managersOf(me())
         && text(a.text, 2, 300) && a.createdAt == request.time;
     }
 
     match /projects/{pid}/updates/{id} {
       allow read: if isActive() && (me().role == 'management' || isMember(project(pid)));
       allow create: if isActive() && project(pid).stage == 'active' && isMember(project(pid))
-        && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'authorId', 'authorName', 'authorManagerId', 'text', 'link', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'authorId', 'authorName', 'authorManagerIds', 'text', 'link', 'createdAt'])
         && request.resource.data.projectId == pid && request.resource.data.projectName == project(pid).name
         && request.resource.data.authorId == uid() && request.resource.data.authorName == me().name
-        && request.resource.data.authorManagerId == me().managerId
+        && request.resource.data.authorManagerIds == managersOf(me())
         && text(request.resource.data.text, 2, 2000) && link(request.resource.data.link)
         && request.resource.data.createdAt == request.time;
-      allow update: if isActive() && movesManager(['authorManagerId']);
+      allow update: if isActive() && movesManager(['authorManagerIds', 'authorManagerId']);
     }
 
     // ---------- meeting notes and monthly reports ----------
@@ -505,29 +514,30 @@ service cloud.firestore {
         && result(m, 'Ads: People reached') && result(m, 'Ads: Leads');
     }
 
-    // A permanent log. Nobody can edit or delete it.
+    // A permanent log. Nobody can edit what it says, or delete it.
     match /projects/{pid}/activity/{id} {
       allow read: if isActive() && (me().role == 'management' || isMember(project(pid)));
       allow create: if isActive()
-        && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'actorId', 'actorName', 'actorManagerId', 'text', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'actorId', 'actorName', 'actorManagerIds', 'text', 'createdAt'])
         && request.resource.data.projectId == pid
         && request.resource.data.projectName == getAfter(projectPath(pid)).data.name
         && request.resource.data.actorId == uid() && request.resource.data.actorName == me().name
-        && request.resource.data.actorManagerId == me().managerId
+        && request.resource.data.actorManagerIds == managersOf(me())
         && text(request.resource.data.text, 2, 300) && request.resource.data.createdAt == request.time
         && (me().role == 'management'
             || isMember(getAfter(projectPath(pid)).data)
             // Someone declining is not on the project, but the answer itself is logged.
             || getAfter(/databases/$(db)/documents/projects/$(pid)/requests/$(uid())).data.respondedAt == request.time);
+      allow update: if isActive() && olderLine();
     }
 
     // ---------- reward points ----------
     // The sums live in src/score.ts. Management sets the rules, and may name people, such as HR, who look after rewards.
     function rewardRules() { return get(/databases/$(db)/documents/rewards/rules).data; }
     function looksAfterRewards() { return me().role == 'management' || (exists(/databases/$(db)/documents/rewards/rules) && uid() in rewardRules().team); }
-    // A person's own numbers are seen by them, their manager, management and whoever looks after rewards.
-    function maySee(d) { return d.personId == uid() || d.managerId == uid() || looksAfterRewards(); }
-    function leads(id) { return id != uid() && (me().role == 'management' || userDoc(id).managerId == uid()); }
+    // A person's own numbers are seen by them, their managers, management and whoever looks after rewards.
+    function maySee(d) { return d.personId == uid() || uid() in d.managerIds || looksAfterRewards(); }
+    function leads(id) { return id != uid() && (me().role == 'management' || uid() in managersOf(userDoc(id))); }
     // A month can be worked out again until it is final.
     function open(month) { return !exists(/databases/$(db)/documents/boards/$(month)) || get(/databases/$(db)/documents/boards/$(month)).data.get('final', false) == false; }
     function whole(v, min, max) { return v is int && v >= min && v <= max; }
@@ -560,39 +570,39 @@ service cloud.firestore {
     match /checks/{id} {
       allow read: if isActive() && maySee(resource.data);
       allow create: if isActive() && ownCheck(id, request.resource.data) && request.resource.data.days.keys().hasOnly([indiaToday()]);
-      allow update: if isActive() && (movesManager(['managerId']) || (ownCheck(id, request.resource.data) && resource.data.personId == uid() && changed().hasOnly(['days'])
+      allow update: if isActive() && (movesManager(['managerIds', 'managerId']) || (ownCheck(id, request.resource.data) && resource.data.personId == uid() && changed().hasOnly(['days'])
         && request.resource.data.days.diff(resource.data.days).affectedKeys().hasOnly([indiaToday()]) && !(indiaToday() in resource.data.days)));
     }
     function ownCheck(id, d) {
       let c = d.days[indiaToday()];
-      return d.keys().hasOnly(['personId', 'managerId', 'month', 'days']) && d.personId == uid() && d.managerId == me().managerId && d.month == indiaToday()[0:7] && id == uid() + '_' + d.month
+      return d.keys().hasOnly(['personId', 'managerIds', 'month', 'days']) && d.personId == uid() && d.managerIds == managersOf(me()) && d.month == indiaToday()[0:7] && id == uid() + '_' + d.month
         && c.keys().hasOnly(['at', 'n', 'notes']) && c.at == request.time && whole(c.n, 0, 1000) && c.notes is list && c.notes.size() <= 30;
     }
     match /leave/{id} {
       allow read: if isActive() && maySee(resource.data);
       allow create: if isActive() && (leads(request.resource.data.personId) || (looksAfterRewards() && request.resource.data.personId != uid()))
-        && request.resource.data.keys().hasOnly(['personId', 'managerId', 'from', 'to', 'byId', 'byName', 'createdAt']) && request.resource.data.managerId == userDoc(request.resource.data.personId).managerId
+        && request.resource.data.keys().hasOnly(['personId', 'managerIds', 'from', 'to', 'byId', 'byName', 'createdAt']) && request.resource.data.managerIds == managersOf(userDoc(request.resource.data.personId))
         && day(request.resource.data.from) && day(request.resource.data.to) && request.resource.data.from <= request.resource.data.to
         && request.resource.data.byId == uid() && request.resource.data.byName == me().name && request.resource.data.createdAt == request.time;
-      allow update: if isActive() && movesManager(['managerId']);
-      allow delete: if isActive() && resource.data.personId != uid() && (resource.data.managerId == uid() || looksAfterRewards());
+      allow update: if isActive() && movesManager(['managerIds', 'managerId']);
+      allow delete: if isActive() && resource.data.personId != uid() && (uid() in resource.data.managerIds || looksAfterRewards());
     }
     // Asking for more time.
     match /asks/{id} {
-      allow read: if isActive() && (resource.data.personId == uid() || resource.data.managerId == uid() || uid() in resource.data.to || me().role == 'management');
+      allow read: if isActive() && (resource.data.personId == uid() || uid() in resource.data.managerIds || uid() in resource.data.to || me().role == 'management');
       allow create: if isActive() && newAsk(request.resource.data);
-      allow update: if isActive() && (movesManager(['managerId'])
+      allow update: if isActive() && (movesManager(['managerIds', 'managerId'])
         || (resource.data.status == 'open' && (
           (resource.data.personId == uid() && changed().hasOnly(['status']) && request.resource.data.status == 'gone')
           || (resource.data.personId != uid() && (me().role == 'management' || uid() in resource.data.to) && changed().hasOnly(['status', 'answer', 'answeredBy', 'answeredAt'])
             && request.resource.data.status in ['yes', 'no'] && text(request.resource.data.answer, 0, 500) && request.resource.data.answeredBy == me().name && request.resource.data.answeredAt == request.time))));
     }
     function newAsk(d) {
-      return d.keys().hasOnly(['type', 'personId', 'personName', 'managerId', 'to', 'projectId', 'projectName', 'taskId', 'taskKey', 'title', 'due', 'want', 'why', 'status', 'answer', 'answeredBy', 'createdAt', 'answeredAt'])
-        && d.personId == uid() && d.personName == me().name && d.managerId == me().managerId && d.status == 'open' && d.answer == '' && d.answeredBy == '' && d.answeredAt == null && d.createdAt == request.time
+      return d.keys().hasOnly(['type', 'personId', 'personName', 'managerIds', 'to', 'projectId', 'projectName', 'taskId', 'taskKey', 'title', 'due', 'want', 'why', 'status', 'answer', 'answeredBy', 'createdAt', 'answeredAt'])
+        && d.personId == uid() && d.personName == me().name && d.managerIds == managersOf(me()) && d.status == 'open' && d.answer == '' && d.answeredBy == '' && d.answeredAt == null && d.createdAt == request.time
         && text(d.why, 3, 500) && text(d.title, 0, 200) && day(d.due) && !(uid() in d.to)
         && d.type == 'time' && day(d.want) && d.want > d.due && d.want >= indiaToday() && (d.projectId == null
-            ? get(/databases/$(db)/documents/tasks/$(d.taskId)).data.assigneeId == uid() && d.taskKey == d.taskId && d.to == (me().managerId == null ? [] : [me().managerId])
+            ? get(/databases/$(db)/documents/tasks/$(d.taskId)).data.assigneeId == uid() && d.taskKey == d.taskId && d.to == managersOf(me())
             : get(/databases/$(db)/documents/projects/$(d.projectId)/tasks/$(d.taskId)).data.assigneeId == uid() && d.taskKey == d.projectId + d.taskId && project(d.projectId).ownerIds.hasAll(d.to));
     }
     // A month's places and champions, for everyone. No points or deductions here. Nobody chooses champions: the app of someone from management
@@ -609,33 +619,33 @@ service cloud.firestore {
     match /results/{id} {
       allow read: if isActive() && maySee(resource.data);
       allow create, update: if isManagement() && id == request.resource.data.month + '_' + request.resource.data.personId
-        && ((resource != null && changed().hasOnly(['managerId'])) || open(request.resource.data.month));
+        && ((resource != null && changed().hasOnly(['managerIds', 'managerId'])) || open(request.resource.data.month));
     }
-    // Quarterly ratings. The person's manager gives one, management the other. The person cannot read them, unless they look after rewards; their own row is then left out on screen.
+    // Quarterly ratings. Each of the person's managers gives one, management the other. The person cannot read them, unless they look after rewards; their own row is then left out on screen.
     match /reviews/{id} {
-      allow read: if isActive() && (resource.data.managerId == uid() || looksAfterRewards());
+      allow read: if isActive() && (uid() in resource.data.managerIds || looksAfterRewards());
       allow create, update: if isActive() && leads(request.resource.data.personId) && id == request.resource.data.quarter + '_' + request.resource.data.personId
-        && request.resource.data.quarter.matches('20[0-9]{2}-Q[1-4]') && request.resource.data.managerId == userDoc(request.resource.data.personId).managerId
-        && request.resource.data.keys().hasOnly(['quarter', 'personId', 'managerId', 'manager', 'management'])
-        && (resource == null ? request.resource.data.keys() : changed()).hasOnly(['quarter', 'personId', 'managerId', me().role == 'management' ? 'management' : 'manager', me().role == 'management' && userDoc(request.resource.data.personId).managerId == null ? 'manager' : 'quarter'])
-        && rating(request.resource.data.get('manager', null)) && rating(request.resource.data.get('management', null));
-      allow update: if isActive() && movesManager(['managerId']);
+        && request.resource.data.quarter.matches('20[0-9]{2}-Q[1-4]') && request.resource.data.managerIds == managersOf(userDoc(request.resource.data.personId))
+        && request.resource.data.keys().hasOnly(['quarter', 'personId', 'managerIds', 'managers', 'management'])
+        && (resource == null ? request.resource.data.keys() : changed()).hasOnly(['quarter', 'personId', 'managerIds', me().role == 'management' ? 'management' : 'managers', me().role == 'management' && request.resource.data.managerIds == [] ? 'managers' : 'quarter'])
+        && request.resource.data.get('managers', {}).diff(resource == null ? {} : resource.data.get('managers', {})).affectedKeys().hasOnly([uid()]) && rating(request.resource.data.get('managers', {}).get(uid(), null)) && rating(request.resource.data.get('management', null));
+      allow update: if isActive() && (movesManager(['managerIds']) || ('managerId' in resource.data && movesManager(['managerIds', 'managerId', 'managers', 'manager'])));
     }
     function rating(r) { return r == null || (r.keys().hasOnly(['n', 'note', 'byName']) && whole(r.n, 0, 100) && text(r.note, 0, 1000) && text(r.byName, 2, 80)); }
 
     // ---------- "everything about one person" views, across projects ----------
     match /{path=**}/requests/{id} {
       allow read: if isActive() && (resource.data.toId == uid() || resource.data.fromId == uid()
-        || resource.data.toManagerId == uid() || me().role == 'management');
+        || uid() in resource.data.toManagerIds || me().role == 'management');
     }
     match /{path=**}/tasks/{id} {
       allow read: if isActive() && followsTask(resource.data);
     }
     match /{path=**}/updates/{id} {
-      allow read: if isActive() && (resource.data.authorId == uid() || resource.data.authorManagerId == uid() || me().role == 'management');
+      allow read: if isActive() && (resource.data.authorId == uid() || uid() in resource.data.authorManagerIds || me().role == 'management');
     }
     match /{path=**}/activity/{id} {
-      allow read: if isActive() && (resource.data.actorManagerId == uid() || me().role == 'management');
+      allow read: if isActive() && (uid() in resource.data.actorManagerIds || me().role == 'management');
     }
   }
 }

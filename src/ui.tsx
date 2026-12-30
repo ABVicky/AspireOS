@@ -50,6 +50,11 @@ export function Box({ title, must, invalid, children }: { title: string; must?: 
 }
 /** Explains the asterisk. Goes at the top of a form that has mandatory fields. */
 export const MustNote = () => <p className="hint must-note">Fields marked <b>*</b> must be filled in.</p>;
+/** Tick one or more people. */
+export function PeoplePick({ label, must, list, on, set, note, error, busy, most = Infinity }: { label: string; must?: boolean; list: Person[]; on: string[]; set: (ids: string[]) => void; note: (p: Person) => string; error?: string; busy?: boolean; most?: number }) {
+  const id = useId();
+  return <fieldset className="picker" aria-invalid={!!error || undefined} aria-describedby={error ? id : undefined} tabIndex={-1}><legend className={`label${must ? ' must' : ''}`}>{label}{must && <span className="sr"> (mandatory)</span>}</legend><div className="options">{list.map((x) => { const has = on.includes(x.id); return <label key={x.id} className={has ? 'on' : ''}><input type="checkbox" checked={has} disabled={busy || (!has && on.length >= most)} onChange={() => set(has ? on.filter((y) => y !== x.id) : [...on, x.id])} /><Avatar id={x.id} name={x.name} dept={x.departmentId} size="s" /><span className="lead"><b>{x.name}</b><span className="soft">{note(x)}</span></span></label>; })}</div>{error && <p id={id} className="hint error">{error}</p>}</fieldset>;
+}
 /** A label with its input. `must` marks a mandatory field with an asterisk. */
 export function Field({ label, icon, hint, error, optional, must, children }: { label: string; icon?: ReactNode; hint?: string; error?: string; optional?: boolean; must?: boolean; children: (p: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean; 'aria-required'?: boolean }) => ReactNode }) {
   const id = useId(); const note = error || hint;

@@ -1,5 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Person, Priority, Project, Stage, Status, Step, Task } from './types';
+import type { Older, Person, Priority, Project, Stage, Status, Step, Task } from './types';
 import { needsCheck, outputsIn, POSTS, type Output } from './work';
 /** The name shown in the app. Change it here only. */
 /** The app's name. */
@@ -49,13 +49,13 @@ export const stepsOf = (t: Task): Step[] => (Array.isArray(t.steps) ? t.steps : 
 /** What this person may do with a task. The same rules are enforced by firestore.rules. */
 export function taskRights(p: Project | undefined, me: Person, t: Task) {
   const boss = me.role === 'management', mine = t.assigneeId === me.id, made = t.createdBy === me.id;
-  if (!t.projectId) { const edit = boss || made || t.assigneeManagerId === me.id; return { edit, move: edit || mine, talk: edit || mine, check: edit, post: false }; }
+  if (!t.projectId) { const edit = boss || made || !!t.assigneeManagerIds?.includes(me.id); return { edit, move: edit || mine, talk: edit || mine, check: edit, post: false }; }
   const live = p?.stage === 'active', on = !!p?.memberIds.includes(me.id), edit = live && (boss || (on && (made || p!.ownerIds.includes(me.id))));
   const check = live && (boss || (on && p!.ownerIds.includes(me.id)));
   return { edit, move: edit || (live && on && mine), talk: live && (on || boss), check, post: live && (boss || (on && (mine || p!.members[me.id]?.kind !== 'helper'))) };
 }
 /** Whether this person may agree to a new due date and set the size of the work: a manager of the work, and never the person who did it. The same as `judges` in firestore.rules. */
-export const judges = (p: Project | undefined, me: Person, t: Task) => t.assigneeId !== me.id && (me.role === 'management' || (t.projectId ? !!p?.ownerIds.includes(me.id) : t.assigneeManagerId === me.id));
+export const judges = (p: Project | undefined, me: Person, t: Task) => t.assigneeId !== me.id && (me.role === 'management' || (t.projectId ? !!p?.ownerIds.includes(me.id) : !!t.assigneeManagerIds?.includes(me.id)));
 /** Creative work for a brand goes to its manager first. `check` says whether this person is the one who approves. */
 export const mustSend = (t: Task, check: boolean) => !!t.projectId && !check && needsCheck(t.kind);
 /** The stages this person can move a task to. */
@@ -66,7 +66,7 @@ export const inReview = (p: Project) => p.stage === 'active' ? Object.entries(p.
 /** Who this person can give a task to. `p` is null for agency work. */
 export function canGiveTo(p: Project | null, me: Person, people: Person[]) {
   const boss = me.role === 'management';
-  const ok = people.filter((x) => x.active && (p ? p.memberIds.includes(x.id) && (boss || x.id === me.id || p.members[me.id]?.kind !== 'helper') : boss || x.id === me.id || x.managerId === me.id));
+  const ok = people.filter((x) => x.active && (p ? p.memberIds.includes(x.id) && (boss || x.id === me.id || p.members[me.id]?.kind !== 'helper') : boss || x.id === me.id || x.managerIds.includes(me.id)));
   return ok.sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
 }
 /** Tasks without a brand are the agency's own work. */
@@ -114,9 +114,11 @@ export function toPlan(p: Project) {
 }
 export const names = (list: string[]) => list.length < 3 ? list.join(' and ') : `${list[0]} and ${list.length - 1} others`;
 export const ownerNames = (p: Project) => names(p.ownerIds.map((i) => p.members[i]?.name ?? 'Unknown'));
+/** Everyone this person reports to, also from the older form with one manager. */
+export const managersOf = (p: { managerIds?: string[] } & Older) => p.managerIds ?? (p.managerId ? [p.managerId] : []);
 /** People who can be given a brand: managers, and people in departments without one. */
 export const canOwn = (x: Person, people: Person[]) => x.active && x.role !== 'management'
-  && (x.role === 'manager' || (!x.managerId && !people.some((m) => m.active && m.role === 'manager' && m.departmentId === x.departmentId)));
+  && (x.role === 'manager' || (!x.managerIds.length && !people.some((m) => m.active && m.role === 'manager' && m.departmentId === x.departmentId)));
 export function errorText(e: unknown) {
   const code = (e as { code?: string })?.code ?? '';
   if (code.includes('permission-denied')) return 'That was not allowed. Someone may have changed this at the same time. Reload the page and try again.';

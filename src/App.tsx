@@ -9,6 +9,8 @@ import { TaskPanel } from './pages/TaskPanel';
 import { RequestPopup, RequestsPage } from './pages/Requests';
 import { Slide, comeIn } from './motion';
 import { Brands, useLoadProjects, useTasksOf } from './queries';
+import { moveManagers } from './data';
+import { db } from './firebase';
 import { useCount, useDue, useRules } from './rewards';
 import { useAct, useSession } from './state';
 import type { Project, Status, Task } from './types';
@@ -47,7 +49,7 @@ function Shell() {
   const brands = useLoadProjects(), { list } = brands; const mineBrands = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 7);
   const mine = useTasksOf(me.id); const due = mine.data.filter((t) => toFinish(t) && t.dueDate <= today()).length; useNewTasks(mine, list); useReviews(list); const waiting = list.reduce((n, p) => n + (p.ownerIds.includes(me.id) ? inReview(p).length : 0), 0);
   // Hidden from everyone else until management starts it.
-  const rewards = !!useRules().rules || me.role === 'management', uncounted = useDue();
+  const rewards = !!useRules().rules || me.role === 'management', uncounted = useDue(); const { people } = useSession(), older = me.role === 'management' && people.some((p) => 'managerId' in p);
   const arrived = useRef(pathname); const route = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const want = back ? spots.current.get(key) ?? 0 : 0; scrollTo(0, want); if (!want) return;
@@ -90,10 +92,12 @@ function Shell() {
       <ul>{[...rest, { to: '/settings', label: 'Settings', icon: Settings, count: 0 }].map(({ to, label, icon: I, count }: { to: string; label: string; icon: typeof House; count?: number }) => <li key={to}><NavLink to={to} onClick={() => setMenu(false)}><I size={21} aria-hidden="true" />{label}{!!count && <span className="count">{count}<span className="sr"> waiting</span></span>}</NavLink></li>)}</ul>
       {mineBrands.length > 0 && <><h3>{me.role === 'management' ? 'Open brands' : 'Your brands'}</h3><ul>{mineBrands.map((p) => <li key={p.id}><NavLink to={`/projects/${p.id}`} onClick={() => setMenu(false)}><BrandMark id={p.id} name={p.name} size="s" />{p.name}</NavLink></li>)}</ul></>}</nav></Dialog>}
     {search && <SearchDialog pages={[...links, { to: '/settings', label: 'Settings', icon: Settings }]} onClose={() => setSearch(false)} />}
-    {uncounted.length > 0 && <Count key={uncounted.join()} months={uncounted} />}<TaskPanel />
+    {older ? <MoveManagers /> : uncounted.length > 0 && <Count key={uncounted.join()} months={uncounted} />}<TaskPanel />
     <RequestPopup />
   </div></Brands>;
 }
+/** Once, after the change from one manager to several: gives everyone's older records the new form. */
+function MoveManagers() { const { people } = useSession(), began = useRef(false); useEffect(() => { if (began.current) return; began.current = true; moveManagers(db, people).catch((e) => console.error(e)); }, [people]); return null; }
 /** Works out the rewards, quietly, the first time management has Orbit open on or after a Monday. */
 function Count({ months }: { months: string[] }) { useCount(months); return null; }
 /** Tells a brand's manager when work arrives for review while the app is open. */
@@ -119,6 +123,6 @@ function useNewTasks({ data, loading }: { data: Task[]; loading: boolean }, list
     timer.current = window.setTimeout(() => {
       const l = news.current; news.current = [];
       for (const by of new Set(l.map((t) => t.createdBy))) { const x = l.filter((t) => t.createdBy === by), who = find(by)?.name ?? x[0].createdByName; say(x.length === 1 ? `${who} gave you a task: ${x[0].title}` : `${who} gave you ${x.length} tasks`); }
-    }, 2000);
+    }, 3500);
   }, [data, loading, me.id, find, say]);
 }

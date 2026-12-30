@@ -15,7 +15,7 @@ const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ne
 const at = (daysAgo, h = 0) => Timestamp.fromMillis(Date.now() - daysAgo * 864e5 - h * 36e5);
 /** A time in working hours, that many days ago. Never later than now. */
 const finished = (daysAgo, i = 0) => { const d = new Date(); d.setDate(d.getDate() - Math.max(0, daysAgo)); d.setHours(10 + (i * 3) % 9, (i * 17) % 60, 0, 0); return Timestamp.fromMillis(Math.min(+d, Date.now())); };
-const P = Object.fromEntries(people.map(([id, name, role, departmentId, managerId, jobTitle]) => [id, { name, role, departmentId, managerId, jobTitle, email: `${id}@example.com` }]));
+const P = Object.fromEntries(people.map(([id, name, role, departmentId, managerId, jobTitle]) => [id, { name, role, departmentId, managerIds: [managerId ?? []].flat(), jobTitle, email: `${id}@example.com` }]));
 
 /** The day a finished post went out. `out: false` means nobody has marked it yet. */
 const POSTS = ['reel', 'post', 'carousel', 'story', 'video', 'blog'], postedOn = (status, d, m) => status === 'done' && POSTS.includes(m.k) && m.out !== false ? day(d) : '';
@@ -71,7 +71,7 @@ for (const x of projects) for (const [o, who] of Object.entries(x.makers ?? {}))
 // Two older brands that finished at the end of last month, so every dashboard has some history.
 const start = (n) => new Date(today.getFullYear(), today.getMonth() - n, 1, 12), since = (d) => Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12) - d) / 864e5), ended = today.getDate();
 const CREW = { sameer: 'calendar', harsh: 'story', zoya: 'reel', isha: 'post', divya: 'design', ananya: 'creative', vivek: 'video', leena: 'design', priya: 'report', karan: 'campaign', neha: 'leads', rohan: 'creative', kabir: 'onpage', tara: 'blog', nikhil: 'report', dev: 'landing', sara: 'landing' };
-const OLD = [['harbour', 'Harbour Books', 'sameer', 'Social posts, reels, ads and search work for a chain of six bookshops, up to the autumn book fair.'], ['orchid', 'Orchid Homes', 'priya', 'Enquiries for two new housing projects, with ads, landing pages and videos of the show flats.']].map(([id, name, owner, brief]) => ({ id, name, by: 'meera', stage: 'completed', due: -ended, ago: since(start(5)) + 3, services: ['Social media handling', 'Performance marketing', 'SEO'], platforms: ['Instagram', 'Facebook', 'Google', 'Website'], monthly: {}, makers: null, brief, owner, people: Object.fromEntries([[owner, 'owner'], ...Object.keys(CREW).filter((i) => P[i] && i !== owner).map((i) => [i, P[i].managerId === owner ? 'employee' : 'helper'])]), tasks: [], updates: [] }));
+const OLD = [['harbour', 'Harbour Books', 'sameer', 'Social posts, reels, ads and search work for a chain of six bookshops, up to the autumn book fair.'], ['orchid', 'Orchid Homes', 'priya', 'Enquiries for two new housing projects, with ads, landing pages and videos of the show flats.']].map(([id, name, owner, brief]) => ({ id, name, by: 'meera', stage: 'completed', due: -ended, ago: since(start(5)) + 3, services: ['Social media handling', 'Performance marketing', 'SEO'], platforms: ['Instagram', 'Facebook', 'Google', 'Website'], monthly: {}, makers: null, brief, owner, people: Object.fromEntries([[owner, 'owner'], ...Object.keys(CREW).filter((i) => P[i] && i !== owner).map((i) => [i, P[i].managerIds.includes(owner) ? 'employee' : 'helper'])]), tasks: [], updates: [] }));
 Object.entries(CREW).filter(([i]) => P[i]).forEach(([who, k], w) => { for (let m = 5; m >= 1; m--) { const n = 5 + (w * 3 + m * 5) % 6; for (let i = 0; i < n; i++) {
   const d = start(m); d.setDate(2 + Math.floor(i * 24 / n) + (w % 3)); const x = OLD[(i + m + w) % 5 < 3 ? w % 2 : 1 - w % 2]; x.tasks.push([`${THEMES[(i * 5 + m + w) % THEMES.length]}, ${WORDS[k] ?? k}`, who, 'done', -since(d), { k, on: ['story', 'reel', 'post'].includes(k) ? 'Instagram' : '', late: (i * 7 + w + m) % 6 === 0 ? 1 + i % 3 : 0 }]); } } });
 projects.push(...OLD);
@@ -93,7 +93,7 @@ export async function seed() {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await seedPeople(db);
-    const log = (pid, pname, who, text, when) => setDoc(doc(db, 'projects', pid, 'activity', `${when}-${who}-${text.length}`), { projectId: pid, projectName: pname, actorId: who, actorName: P[who].name, actorManagerId: P[who].managerId, text, createdAt: at(when) });
+    const log = (pid, pname, who, text, when) => setDoc(doc(db, 'projects', pid, 'activity', `${when}-${who}-${text.length}`), { projectId: pid, projectName: pname, actorId: who, actorName: P[who].name, actorManagerIds: P[who].managerIds, text, createdAt: at(when) });
     for (const x of projects) {
       const ids = Object.keys(x.people);
       await setDoc(doc(db, 'projects', x.id), {
@@ -108,17 +108,17 @@ export async function seed() {
       await log(x.id, x.name, x.by, `added the brand and made ${P[owner].name} its manager`, x.ago);
       for (const i of ids) {
         // Management gives the manager, the manager adds their own people, and others are asked.
-        const from = i === owner ? 'meera' : owner, given = i === owner || P[i].managerId === owner;
-        await setDoc(doc(db, 'projects', x.id, 'requests', i), { projectId: x.id, projectName: x.name, fromId: from, fromName: P[from].name, fromManagerId: P[from].managerId, toId: i, toName: P[i].name, toManagerId: P[i].managerId, toDepartmentId: P[i].departmentId, kind: x.people[i] === 'owner' ? 'own' : x.people[i], message: '', status: given ? 'assigned' : 'accepted', declineReason: '', seen: x.id !== 'lumen', createdAt: at(x.ago - 0.6), respondedAt: at(x.ago - 1) });
+        const from = i === owner ? 'meera' : owner, given = i === owner || P[i].managerIds.includes(owner);
+        await setDoc(doc(db, 'projects', x.id, 'requests', i), { projectId: x.id, projectName: x.name, fromId: from, fromName: P[from].name, toId: i, toName: P[i].name, toManagerIds: P[i].managerIds, toDepartmentId: P[i].departmentId, kind: x.people[i] === 'owner' ? 'own' : x.people[i], message: '', status: given ? 'assigned' : 'accepted', declineReason: '', seen: x.id !== 'lumen', createdAt: at(x.ago - 0.6), respondedAt: at(x.ago - 1) });
         if (i !== owner) await log(x.id, x.name, given ? owner : i, given ? `put ${P[i].name} on the team` : 'joined the brand', Math.max(0, x.ago - 1));
       }
       await Promise.all(x.tasks.map(async ([title, a, status, d, more = {}], i) => {
         const talk = more.talk ?? [];
-        await setDoc(doc(db, 'projects', x.id, 'tasks', `t${i}`), { sentAt: more.sent ? at(more.sent) : null, postedOn: postedOn(status, d, more), liveLink: more.live ?? '', kind: more.k ?? '', platform: more.on ?? '', priority: more.p ?? 'normal', comments: talk.length, steps: (more.steps ?? []).map(([t, d], n) => ({ id: `s${n}`, t, d: !!d })), projectId: x.id, projectName: x.name, title, details: more.details ?? '', assigneeId: a, assigneeName: P[a].name, assigneeManagerId: P[a].managerId, createdBy: owner, createdByName: P[owner].name, status, dueDate: day(d), createdAt: at(x.ago - 1.5, i), completedAt: status === 'done' ? finished(-d - (more.late ?? 0), i) : null });
+        await setDoc(doc(db, 'projects', x.id, 'tasks', `t${i}`), { sentAt: more.sent ? at(more.sent) : null, postedOn: postedOn(status, d, more), liveLink: more.live ?? '', kind: more.k ?? '', platform: more.on ?? '', priority: more.p ?? 'normal', comments: talk.length, steps: (more.steps ?? []).map(([t, d], n) => ({ id: `s${n}`, t, d: !!d })), projectId: x.id, projectName: x.name, title, details: more.details ?? '', assigneeId: a, assigneeName: P[a].name, assigneeManagerIds: P[a].managerIds, createdBy: owner, createdByName: P[owner].name, status, dueDate: day(d), createdAt: at(x.ago - 1.5, i), completedAt: status === 'done' ? finished(-d - (more.late ?? 0), i) : null });
         for (const [n, [who, text, when, about]] of talk.entries()) await setDoc(doc(db, 'projects', x.id, 'tasks', `t${i}`, 'comments', `c${n}`), { authorId: who, authorName: P[who].name, text, createdAt: at(when), ...(about ? { about } : {}) });
       }));
       for (const [i, [who, text, when]] of x.updates.entries()) {
-        await setDoc(doc(db, 'projects', x.id, 'updates', `u${i}`), { projectId: x.id, projectName: x.name, authorId: who, authorName: P[who].name, authorManagerId: P[who].managerId, text, link: '', createdAt: at(when) });
+        await setDoc(doc(db, 'projects', x.id, 'updates', `u${i}`), { projectId: x.id, projectName: x.name, authorId: who, authorName: P[who].name, authorManagerIds: P[who].managerIds, text, link: '', createdAt: at(when) });
         await log(x.id, x.name, who, 'posted an update', when);
       }
       if (x.stage === 'completed') await log(x.id, x.name, owner, 'marked the brand complete', -x.due);
@@ -126,13 +126,13 @@ export async function seed() {
     const own = [['zoya', 'zoya', 'Plan next month\'s reel ideas', 'todo', 8, 'normal', 'calendar'], ['zoya', 'sameer', 'Fill in the weekly work report', 'todo', 0, 'high', 'report'], ['harsh', 'harsh', 'Tidy the shared photo folder', 'todo', 3, 'low'],
       ['sameer', 'meera', 'Share the January team plan', 'doing', 2, 'high'], ['sara', 'arjun', 'Renew the test phone data plan', 'todo', 1, 'normal'], ['meera', 'meera', 'Review department targets', 'todo', 4, 'normal'], ['zoya', 'zoya', 'Update my work samples', 'done', -2, 'normal']];
     for (const [i, [to, by, title, status, d, priority, kind = '']] of own.entries()) {
-      await setDoc(doc(db, 'tasks', `own${i}`), { projectId: null, projectName: '', title, details: '', assigneeId: to, assigneeName: P[to].name, assigneeManagerId: P[to].managerId, createdBy: by, createdByName: P[by].name, status, dueDate: day(d), createdAt: at(1, i), completedAt: status === 'done' ? at(2) : null, sentAt: null, postedOn: '', liveLink: '', priority, steps: [], comments: 0, kind, platform: '' });
-      await setDoc(doc(db, 'activity', `own${i}`), { projectId: null, projectName: '', actorId: by, actorName: P[by].name, actorManagerId: P[by].managerId, text: to === by ? `added a task: ${title}` : `gave ${P[to].name} a task: ${title}`, createdAt: at(1, i) });
+      await setDoc(doc(db, 'tasks', `own${i}`), { projectId: null, projectName: '', title, details: '', assigneeId: to, assigneeName: P[to].name, assigneeManagerIds: P[to].managerIds, createdBy: by, createdByName: P[by].name, status, dueDate: day(d), createdAt: at(1, i), completedAt: status === 'done' ? at(2) : null, sentAt: null, postedOn: '', liveLink: '', priority, steps: [], comments: 0, kind, platform: '' });
+      await setDoc(doc(db, 'activity', `own${i}`), { projectId: null, projectName: '', actorId: by, actorName: P[by].name, actorManagerIds: P[by].managerIds, text: to === by ? `added a task: ${title}` : `gave ${P[to].name} a task: ${title}`, createdAt: at(1, i) });
     }
     // Managers and management finish work of their own too.
     const desk = { sameer: ['Review the week with the team', 'Approve the content plan', 'Call the client'], priya: ['Check the ad budgets', 'Review the lead quality', 'Call the client'], nikhil: ['Check the website speed', 'Review the week with the team'], divya: ['Review the new designs', 'Plan the shoot'], meera: ['Review department targets', 'Meet a new brand', 'Monthly review with managers'] }, desks = [];
     for (const [who, titles] of Object.entries(desk)) for (let m = who === 'meera' ? 4 : 0; m >= 0; m--) for (let i = 0; i < 6; i++) { const d = start(m); d.setDate(3 + i * 4 + m % 2); const ago = since(d); if (ago > 0) desks.push([who, titles[i % titles.length], ago, i === 2 && ago > 1 ? 1 : 0, `desk-${who}-${m}-${i}`]); }
-    await Promise.all(desks.map(([who, title, ago, late, id], i) => setDoc(doc(db, 'tasks', id), { projectId: null, projectName: '', title, details: '', assigneeId: who, assigneeName: P[who].name, assigneeManagerId: P[who].managerId, createdBy: who, createdByName: P[who].name, status: 'done', dueDate: day(-ago), createdAt: at(ago + 5), completedAt: finished(ago - late, i), sentAt: null, postedOn: '', liveLink: '', priority: 'normal', steps: [], comments: 0, kind: title.includes('week') || title.includes('onthly') ? 'report' : '', platform: '' })));
+    await Promise.all(desks.map(([who, title, ago, late, id], i) => setDoc(doc(db, 'tasks', id), { projectId: null, projectName: '', title, details: '', assigneeId: who, assigneeName: P[who].name, assigneeManagerIds: P[who].managerIds, createdBy: who, createdByName: P[who].name, status: 'done', dueDate: day(-ago), createdAt: at(ago + 5), completedAt: finished(ago - late, i), sentAt: null, postedOn: '', liveLink: '', priority: 'normal', steps: [], comments: 0, kind: title.includes('week') || title.includes('onthly') ? 'report' : '', platform: '' })));
     // Meeting notes and monthly reports.
     const meet = (pid, id, who, d, f) => setDoc(doc(db, 'projects', pid, 'meetings', id), { day: day(d), decided: '', steps: [], ...f, authorId: who, authorName: P[who].name, createdAt: at(-d), updatedAt: at(-d) });
     await meet('bloom', 'm1', 'sameer', -9, { team: ['sameer', 'harsh', 'zoya'], client: 'Sample contact, owner', notes: 'Walked through the teaser week and the opening fortnight.\nThe owner likes the warm photos and wants more people in the frame.', decided: 'Post every day until the opening.\nReels go out at 7 in the evening.' });
@@ -144,7 +144,7 @@ export async function seed() {
     await report('bloom', 0, 'sameer', 'The teaser posts did well, and the page grew every week. Reels brought in most of the new followers.', 'Opening week posts every day, two reels with the baristas, and a story each morning.', { 'Instagram: Followers': 2415, 'Instagram: People reached': 31800, 'Instagram: Likes and comments': 2960, 'Facebook: Followers': 1012, 'YouTube: Views': 4300 });
     for (const [pid, from, to, kind, message, status, when, reason] of requests) {
       const x = projects.find((q) => q.id === pid);
-      await setDoc(doc(db, 'projects', pid, 'requests', to), { projectId: pid, projectName: x.name, fromId: from, fromName: P[from].name, fromManagerId: P[from].managerId, toId: to, toName: P[to].name, toManagerId: P[to].managerId, toDepartmentId: P[to].departmentId, kind, message, status, declineReason: reason ?? '', seen: false, createdAt: at(when), respondedAt: status === 'pending' ? null : at(when / 2) });
+      await setDoc(doc(db, 'projects', pid, 'requests', to), { projectId: pid, projectName: x.name, fromId: from, fromName: P[from].name, toId: to, toName: P[to].name, toManagerIds: P[to].managerIds, toDepartmentId: P[to].departmentId, kind, message, status, declineReason: reason ?? '', seen: false, createdAt: at(when), respondedAt: status === 'pending' ? null : at(when / 2) });
       await log(pid, x.name, from, `asked ${P[to].name} to join`, when);
     }
   });

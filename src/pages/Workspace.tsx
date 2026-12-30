@@ -32,7 +32,7 @@ const GROUPS: Record<string, [string, (l: Task[]) => Group[]]> = {
 export function WorkspacePage() {
   const { me, people, find } = useSession(); const [sp, setSp] = useSearchParams(); const [add, setAdd] = useState(false);
   const boss = me.role === 'management', manager = me.role === 'manager';
-  const staff = people.filter((p) => p.active && p.id !== me.id && (boss || p.managerId === me.id));
+  const staff = people.filter((p) => p.active && p.id !== me.id && (boss || p.managerIds.includes(me.id)));
   const asked = sp.get('who') ?? (boss ? 'all' : me.id), who = asked === me.id || asked === 'given' || (asked === 'all' && (boss || manager)) || staff.some((p) => p.id === asked) ? asked : me.id;
   const one = useTasksOf(who === 'all' || who === 'given' ? null : who, HALF_YEAR), team = useTeamTasks(manager && who === 'all', HALF_YEAR);
   const every = useOpenTasks(boss && who === 'all');
@@ -73,7 +73,7 @@ export function Calendar({ tasks, many, canEdit, row }: { tasks: Task[]; many: b
   const [y, m] = month.split('-').map(Number); const first = new Date(y, m - 1, 1); const lead = (first.getDay() + 6) % 7; const weeks = Math.ceil((lead + new Date(y, m, 0).getDate()) / 7);
   const days = Array.from({ length: weeks * 7 }, (_, i) => iso(new Date(y, m - 1, 1 - lead + i, 12))); const on = (d: string) => tasks.filter((t) => t.dueDate === d).sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || rank(a) - rank(b));
   const go = (n: number) => { const d = new Date(y, m - 1 + n, 1, 12); setMonth(iso(d).slice(0, 7)); setDay(iso(d).slice(0, 7) === today().slice(0, 7) ? today() : iso(d)); };
-  const move = (t: Task, d: string) => { const to = (x: string, from: string) => editTask(db, me, { ...t, dueDate: from }, { title: t.title, details: t.details, assigneeId: t.assigneeId, priority: t.priority, kind: t.kind, platform: t.platform, dueDate: x }, find(t.assigneeId) ?? { name: t.assigneeName, managerId: t.assigneeManagerId }); return act(() => to(d, t.dueDate), `${t.title}: now due ${dayText(d)}`, () => to(t.dueDate, d)); };
+  const move = (t: Task, d: string) => { const to = (x: string, from: string) => editTask(db, me, { ...t, dueDate: from }, { title: t.title, details: t.details, assigneeId: t.assigneeId, priority: t.priority, kind: t.kind, platform: t.platform, dueDate: x }, find(t.assigneeId) ?? { name: t.assigneeName, managerIds: t.assigneeManagerIds }); return act(() => to(d, t.dueDate), `${t.title}: now due ${dayText(d)}`, () => to(t.dueDate, d)); };
   const picked = on(day);
   return <><section className="panel cal-box" aria-label="Calendar"><header><h2 aria-live="polite">{first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</h2><div className="btns"><Btn small onClick={() => { setMonth(today().slice(0, 7)); setDay(today()); }}>Today</Btn><button type="button" className="icon-btn" aria-label="Previous month" onClick={() => go(-1)}><ChevronLeft size={20} /></button><button type="button" className="icon-btn" aria-label="Next month" onClick={() => go(1)}><ChevronRight size={20} /></button></div></header>
     <div className="cal-names" aria-hidden="true">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d}>{d}</span>)}</div>

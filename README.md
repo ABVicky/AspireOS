@@ -37,7 +37,7 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 
 6. Add the first management account by hand, because only management can add people:
    - In Firestore, create the collection `invites` with a document whose ID is that person's email in lower case.
-   - Fields: `name` (string), `email` (same as the ID), `role` = `management`, `departmentId` = null, `managerId` = null, `jobTitle` (string), `active` = true (boolean).
+   - Fields: `name` (string), `email` (same as the ID), `role` = `management`, `departmentId` = null, `managerIds` = empty list (array), `jobTitle` (string), `active` = true (boolean).
    - They open the site, choose "Create your account", confirm their email and sign in.
 7. Create the `departments` collection with these document IDs: `hr`, `design`, `social`, `web`, `performance`, `seo`. Each needs `name` (string) and `order` (number).
 8. Everyone else is added from the People page.
@@ -45,6 +45,8 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 ## Things to know
 
 - **Backups:** the free plan has none. Export regularly, or move to the pay-as-you-go plan before the whole agency relies on this.
+- **Several managers:** a person can report to up to five managers, from any department, and several managers can share a team. Each of them sees the person's work, can give them tasks and can put them on brands. Management chooses this under People > Edit person. It is saved as `managerIds`, and copied to tasks, updates and reward records so the rules can check it.
+- **After publishing this version:** publish the app, the rules and the indexes together, then sign in once as management. Older records, with one manager each, are moved to the new form in the background. Until that is done, managers may not see all of their people's work.
 - **Brand logos** are shrunk in the browser (`src/picture.ts`) and saved with the brand, because the free plan has no file storage. Page links are checked in `PAGES` in `src/work.ts`. Management and the brand's manager can change both.
 - **Monthly deliverables** are the eight in `OUTPUTS`, plus any typed in for one brand. Typed ones are saved with `own:` in front of the name, and tasks use the same id as their type of work.
 - **Posting** is done by hand on each platform. The app lists what is due and keeps the live link.

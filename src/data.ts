@@ -1,7 +1,8 @@
 // Every change the app can make. Each one is a single batch, so it saves completely or not at all.
-import { arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDocs, increment, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type DocumentReference, type Firestore, type WriteBatch } from 'firebase/firestore';
+import { arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type DocumentReference, type Firestore, type Query, type WriteBatch } from 'firebase/firestore';
+import { managersOf } from './lib';
 import { POSTS } from './work';
-import type { Ask, Board, BrandFields, ClientInfo, Leave, Rating, Result, RewardRules, JoinRequest, Meeting, MeetingFields, Person, PersonFields, Project, ReportFields, Status, Step, Task, TaskFields } from './types';
+import type { Ask, Board, BrandFields, ClientInfo, Leave, Rating, Result, RewardRules, JoinRequest, Meeting, MeetingFields, Older, Person, PersonFields, Project, ReportFields, Status, Step, Task, TaskFields } from './types';
 
 const now = serverTimestamp;
 const projectRef = (db: Firestore, id: string) => doc(db, 'projects', id);
@@ -9,15 +10,15 @@ const requestRef = (db: Firestore, pid: string, toId: string) => doc(db, 'projec
 
 function log(b: WriteBatch, db: Firestore, me: Person, p: { id: string | null; name: string }, text: string) {
   b.set(doc(p.id ? collection(db, 'projects', p.id, 'activity') : collection(db, 'activity')), {
-    projectId: p.id, projectName: p.name, actorId: me.id, actorName: me.name, actorManagerId: me.managerId, text: text.slice(0, 300), createdAt: now(),
+    projectId: p.id, projectName: p.name, actorId: me.id, actorName: me.name, actorManagerIds: me.managerIds, text: text.slice(0, 300), createdAt: now(),
   });
 }
 
 // ---------- brands: management adds one with its manager, and the manager adds the team ----------
 const memberLine = (x: Person, kind: 'owner' | 'employee' | 'helper') => ({ name: x.name, departmentId: x.departmentId, kind, joinedAt: now() });
 const between = (p: { id: string; name: string }, me: Person, to: Person) => ({
-  projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name, fromManagerId: me.managerId,
-  toId: to.id, toName: to.name, toManagerId: to.managerId, toDepartmentId: to.departmentId,
+  projectId: p.id, projectName: p.name, fromId: me.id, fromName: me.name,
+  toId: to.id, toName: to.name, toManagerIds: to.managerIds, toDepartmentId: to.departmentId,
 });
 /** Tells someone they were put on a brand. There is nothing to accept. */
 function give(b: WriteBatch, db: Firestore, me: Person, p: { id: string; name: string }, to: Person, own: boolean) {
@@ -129,7 +130,7 @@ export async function addTask(db: Firestore, me: Person, p: Project | null, t: T
   const ref = doc(p ? collection(db, 'projects', p.id, 'tasks') : collection(db, 'tasks'));
   const b = writeBatch(db);
   b.set(ref, {
-    ...t, projectId: p?.id ?? null, projectName: p?.name ?? '', steps: checklist.map((x, i) => ({ id: `s${i}`, t: x, d: false })), comments: 0, assigneeName: assignee.name, assigneeManagerId: assignee.managerId,
+    ...t, projectId: p?.id ?? null, projectName: p?.name ?? '', steps: checklist.map((x, i) => ({ id: `s${i}`, t: x, d: false })), comments: 0, assigneeName: assignee.name, assigneeManagerIds: assignee.managerIds,
     createdBy: me.id, createdByName: me.name, status: 'todo', createdAt: now(), completedAt: null, sentAt: null, postedOn: '', liveLink: '',
     size: t.size ?? 'medium', agreedDue: t.dueDate, givenAt: now(), firstSent: null, returns: 0,
   });
@@ -139,12 +140,12 @@ export async function addTask(db: Firestore, me: Person, p: Project | null, t: T
   await b.commit();
   return ref.id;
 }
-export async function editTask(db: Firestore, me: Person, t: Task, f: TaskFields, assignee: { name: string; managerId: string | null }, judge = false) {
+export async function editTask(db: Firestore, me: Person, t: Task, f: TaskFields, assignee: { name: string; managerIds: string[] }, judge = false) {
   const b = writeBatch(db), on = POSTS.includes(f.kind) ? t.postedOn : ''; // Only posts go live.
   // A manager's new date is an agreed one. Someone moving their own date keeps the old one for points, and the change is logged.
   const due = judge ? f.dueDate : t.agreedDue ?? t.dueDate, { size, ...rest } = f, moved = f.dueDate !== t.dueDate;
   b.update(taskRef(db, t), { ...rest, ...(size && judge ? { size } : {}), ...(moved ? { agreedDue: due } : {}), postedOn: on,
-    ...(f.assigneeId === t.assigneeId ? {} : { assigneeName: assignee.name, assigneeManagerId: assignee.managerId, givenAt: now(), firstSent: null, returns: 0 }) });
+    ...(f.assigneeId === t.assigneeId ? {} : { assigneeName: assignee.name, assigneeManagerIds: assignee.managerIds, givenAt: now(), firstSent: null, returns: 0 }) });
   if (t.projectId) b.update(projectRef(db, t.projectId), index(t.id, t.status, f.dueDate, f.assigneeId, f.kind, on));
   log(b, db, me, place(t), f.assigneeId === t.assigneeId ? moved ? `moved the due date of "${f.title}" from ${t.dueDate} to ${f.dueDate}` : `edited the task "${f.title}"` : `gave the task "${f.title}" to ${assignee.name}`);
   await b.commit();
@@ -190,7 +191,7 @@ export async function deleteTask(db: Firestore, me: Person, t: Task) {
 export async function postUpdate(db: Firestore, me: Person, p: Project, text: string, link: string) {
   const b = writeBatch(db);
   b.set(doc(collection(db, 'projects', p.id, 'updates')), {
-    projectId: p.id, projectName: p.name, authorId: me.id, authorName: me.name, authorManagerId: me.managerId, text, link, createdAt: now(),
+    projectId: p.id, projectName: p.name, authorId: me.id, authorName: me.name, authorManagerIds: me.managerIds, text, link, createdAt: now(),
   });
   log(b, db, me, p, 'posted an update');
   await b.commit();
@@ -228,40 +229,60 @@ export const invitePerson = (db: Firestore, f: PersonFields) => setDoc(doc(db, '
 export const cancelInvite = (db: Firestore, email: string) => deleteDoc(doc(db, 'invites', email));
 
 /** Turns an invitation into an account the first time someone signs in. */
-export async function claimInvite(db: Firestore, uid: string, i: PersonFields) {
+export async function claimInvite(db: Firestore, uid: string, i: PersonFields & Older) {
   const b = writeBatch(db);
-  b.set(doc(db, 'users', uid), { name: i.name, email: i.email, role: i.role, departmentId: i.departmentId, managerId: i.managerId, jobTitle: i.jobTitle, active: true, createdAt: now() });
+  b.set(doc(db, 'users', uid), { name: i.name, email: i.email, role: i.role, departmentId: i.departmentId, managerIds: managersOf(i), jobTitle: i.jobTitle, active: true, createdAt: now() });
   b.delete(doc(db, 'invites', i.email));
   await b.commit();
 }
 /** A person's own picture, already shrunk to a small square. Empty removes it. */
 export const setPhoto = (db: Firestore, id: string, photo: string) => updateDoc(doc(db, 'users', id), { photo });
 export async function updatePerson(db: Firestore, before: Person, f: PersonFields) {
-  await updateDoc(doc(db, 'users', before.id), { ...f });
+  await updateDoc(doc(db, 'users', before.id), { ...f, ...gone(before) });
   if (before.active && !f.active) {
     // Nobody should be left waiting for an answer from someone who has gone.
     const asked = await getDocs(query(collectionGroup(db, 'requests'), where('toId', '==', before.id)));
     await Promise.all(asked.docs.filter((d) => d.data().status === 'pending').map((d) => updateDoc(d.ref, { status: 'cancelled' })));
   }
-  if (before.managerId === f.managerId) return;
-  // Their tasks, updates and requests carry the manager's id so the manager can see them. Move them across.
-  const sets = [['tasks', 'assigneeId', 'assigneeManagerId'], ['updates', 'authorId', 'authorManagerId'], ['requests', 'toId', 'toManagerId']] as const;
-  const work: Change[] = [];
-  for (const [group, who, field] of sets) {
-    const snap = await getDocs(query(collectionGroup(db, group), where(who, '==', before.id)));
-    snap.forEach((d) => work.push([d.ref, { [field]: f.managerId }]));
+  if ('managerId' in before || `${before.managerIds}` !== `${f.managerIds}`) await moveWork(db, before, f.managerIds);
+}
+/** Changes who someone reports to, and nothing else about them. */
+export async function setManagers(db: Firestore, p: Person, managerIds: string[]) { await updateDoc(doc(db, 'users', p.id), { managerIds, ...gone(p) }); await moveWork(db, p, managerIds); }
+const gone = (p: Person) => 'managerId' in p ? { managerId: deleteField() } : {};
+/** Their tasks, updates and requests carry their managers' ids so those managers can see them. This moves them across, and turns older records with one manager into the new form. */
+async function moveWork(db: Firestore, p: Person, ids: string[]) {
+  const all = (q: Query, was: string, log = false) => getDocs(q).then((s) => s.docs.flatMap((d): Change[] => {
+    const x = d.data(), old = was in x; if (!old && (log || `${x[`${was}s`]}` === `${ids}`)) return [];
+    // Ratings were one for the manager. Now each manager has their own.
+    return [[d.ref, { [`${was}s`]: ids, ...(old ? { [was]: deleteField() } : {}), ...('manager' in x ? { manager: deleteField(), managers: x.manager ? { [x.managerId ?? 'management']: x.manager } : {} } : {}) }]];
+  }));
+  const mine = (group: string, who: string) => query(collectionGroup(db, group), where(who, '==', p.id));
+  await inParts(db, (await Promise.all([
+    all(mine('tasks', 'assigneeId'), 'assigneeManagerId'), all(mine('updates', 'authorId'), 'authorManagerId'), all(mine('requests', 'toId'), 'toManagerId'),
+    ...('managerId' in p ? [all(mine('activity', 'actorId'), 'actorManagerId', true)] : []),
+    ...['checks', 'leave', 'asks', 'results', 'reviews'].map((c) => all(query(collection(db, c), where('personId', '==', p.id)), 'managerId')),
+  ])).flat());
+}
+/** Management's app turns the older one manager into a list, once. The person goes last, so it carries on if it was cut short. */
+export async function moveManagers(db: Firestore, people: Person[]) {
+  for (const d of (await getDocs(collection(db, 'invites'))).docs) if ('managerId' in d.data()) await updateDoc(d.ref, { managerIds: managersOf(d.data()), managerId: deleteField() });
+  for (const { id } of people.filter((x) => 'managerId' in x)) {
+    // Read again, in case someone edited this person in the meantime.
+    const ref = doc(db, 'users', id), p = { ...(await getDoc(ref)).data(), id } as Person; if (!('managerId' in p)) continue;
+    const ids = managersOf(p).filter((i) => people.some((x) => x.id === i && x.role === 'manager'));
+    await moveWork(db, p, ids); await updateDoc(ref, { managerIds: ids, ...gone(p) });
   }
-  for (const c of ['checks', 'leave', 'asks', 'results', 'reviews']) (await getDocs(query(collection(db, c), where('personId', '==', before.id)))).forEach((d) => work.push([d.ref, { managerId: f.managerId}]));
-  await inParts(db, work);
 }
 type Change = [DocumentReference, Record<string, unknown>];
 /** Small batches: each write is checked by the rules, which have a lookup limit per batch. */
 async function inParts(db: Firestore, work: Change[]) {
+  const parts: Promise<void>[] = [];
   for (let i = 0; i < work.length; i += 15) {
     const b = writeBatch(db);
     work.slice(i, i + 15).forEach(([ref, data]) => b.update(ref, data));
-    await b.commit();
+    parts.push(b.commit());
   }
+  await Promise.all(parts);
 }
 
 // ---------- reward points ----------
@@ -269,12 +290,12 @@ const rulesRef = (db: Firestore) => doc(db, 'rewards', 'rules');
 export const saveRules = (db: Firestore, me: Person, r: RewardRules) => setDoc(rulesRef(db), { ...r, updatedByName: me.name, updatedAt: now() });
 /** "My tasks are up to date", once a day. `notes` says what is holding up late work. */
 export const checkIn = (db: Firestore, me: Person, day: string, n: number, notes: string[]) =>
-  setDoc(doc(db, 'checks', `${me.id}_${day.slice(0, 7)}`), { personId: me.id, managerId: me.managerId, month: day.slice(0, 7), days: { [day]: { at: now(), n, notes } } }, { merge: true });
-export const addLeave = (db: Firestore, me: Person, to: Person, from: string, until: string) => setDoc(doc(collection(db, 'leave')), { personId: to.id, managerId: to.managerId, from, to: until, byId: me.id, byName: me.name, createdAt: now() });
+  setDoc(doc(db, 'checks', `${me.id}_${day.slice(0, 7)}`), { personId: me.id, managerIds: me.managerIds, month: day.slice(0, 7), days: { [day]: { at: now(), n, notes } } }, { merge: true });
+export const addLeave = (db: Firestore, me: Person, to: Person, from: string, until: string) => setDoc(doc(collection(db, 'leave')), { personId: to.id, managerIds: to.managerIds, from, to: until, byId: me.id, byName: me.name, createdAt: now() });
 export const removeLeave = (db: Firestore, l: Leave) => deleteDoc(doc(db, 'leave', l.id));
-const ask = (me: Person, a: Partial<Ask>) => ({ personId: me.id, personName: me.name, managerId: me.managerId, projectId: null, projectName: '', taskId: '', taskKey: '', title: '', due: '', want: '', status: 'open', answer: '', answeredBy: '', createdAt: now(), answeredAt: null, ...a });
+const ask = (me: Person, a: Partial<Ask>) => ({ personId: me.id, personName: me.name, managerIds: me.managerIds, projectId: null, projectName: '', taskId: '', taskKey: '', title: '', due: '', want: '', status: 'open', answer: '', answeredBy: '', createdAt: now(), answeredAt: null, ...a });
 /** Asks the brand's managers, or the person's own manager, for a later date. */
-export const askTime = (db: Firestore, me: Person, p: Project | undefined, t: Task, want: string, why: string) => setDoc(doc(collection(db, 'asks')), ask(me, { type: 'time', to: p ? p.ownerIds.filter((i) => i !== me.id) : me.managerId ? [me.managerId] : [], projectId: t.projectId, projectName: t.projectName, taskId: t.id, taskKey: (t.projectId ?? '') + t.id, title: t.title, due: t.dueDate, want, why }));
+export const askTime = (db: Firestore, me: Person, p: Project | undefined, t: Task, want: string, why: string) => setDoc(doc(collection(db, 'asks')), ask(me, { type: 'time', to: p ? p.ownerIds.filter((i) => i !== me.id) : me.managerIds, projectId: t.projectId, projectName: t.projectName, taskId: t.id, taskKey: (t.projectId ?? '') + t.id, title: t.title, due: t.dueDate, want, why }));
 export const dropAsk = (db: Firestore, a: Ask) => updateDoc(doc(db, 'asks', a.id), { status: 'gone' });
 /** Answers in one save: a yes also moves the due date. `t` is the task as it is now. */
 export async function answerAsk(db: Firestore, me: Person, a: Ask, yes: boolean, words: string, t: Task | null) {
@@ -289,8 +310,8 @@ export async function answerAsk(db: Firestore, me: Person, a: Ask, yes: boolean,
 }
 /** Saves a month as worked out on a Monday: each person's own result first, then what everyone may see. */
 export async function publish(db: Firestore, month: string, board: Omit<Board, 'id' | 'updatedAt'>, rows: { person: Person; r: Result }[]) {
-  for (let i = 0; i < rows.length; i += 15) { const b = writeBatch(db); rows.slice(i, i + 15).forEach(({ person: p, r }) => b.set(doc(db, 'results', `${month}_${p.id}`), { ...r, month, personId: p.id, managerId: p.managerId })); await b.commit(); }
+  for (let i = 0; i < rows.length; i += 15) { const b = writeBatch(db); rows.slice(i, i + 15).forEach(({ person: p, r }) => b.set(doc(db, 'results', `${month}_${p.id}`), { ...r, month, personId: p.id, managerIds: p.managerIds })); await b.commit(); }
   await setDoc(doc(db, 'boards', month), { ...board, updatedAt: now() });
 }
 export const rate = (db: Firestore, me: Person, quarter: string, to: Person, by: 'manager' | 'management', r: Omit<Rating, 'byName'>) =>
-  setDoc(doc(db, 'reviews', `${quarter}_${to.id}`), { quarter, personId: to.id, managerId: to.managerId, [by]: { ...r, byName: me.name } }, { merge: true });
+  setDoc(doc(db, 'reviews', `${quarter}_${to.id}`), { quarter, personId: to.id, managerIds: to.managerIds, ...(by === 'manager' ? { managers: { [me.id]: { ...r, byName: me.name } } } : { management: { ...r, byName: me.name } }) }, { merge: true });

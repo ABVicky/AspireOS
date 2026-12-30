@@ -4,7 +4,7 @@ import { CircleCheckBig, TriangleAlert } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { claimInvite } from './data';
 import { auth, db } from './firebase';
-import { errorText } from './lib';
+import { errorText, managersOf } from './lib';
 import type { Department, JoinRequest, Person, PersonFields } from './types';
 
 export interface Live<T> { data: T[]; loading: boolean; error: string }
@@ -60,7 +60,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
         if (gone) return;
         stop = onSnapshot(doc(db, 'users', user.uid), (s) => {
-          const p = { ...s.data(), id: s.id } as Person;
+          const d = { ...s.data(), id: s.id } as Person, p = { ...d, managerIds: managersOf(d) };
           setMe(p); setPhase(p.active ? 'ready' : 'no-access');
         }, () => setPhase('no-access'));
       } catch (e) { console.error(e); if (!gone) setPhase('no-access'); }
@@ -80,7 +80,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setPhase(auth.currentUser.emailVerified ? 'loading' : 'verify'); setTick((t) => t + 1);
   }, []);
   const value = useMemo<Session>(() => {
-    const byName = [...people.data].sort((a, b) => a.name.localeCompare(b.name)), byId = new Map(byName.map((p) => [p.id, p])), depts = new Map(departments.data.map((d) => [d.id, d.name]));
+    const byName = people.data.map((p) => ({ ...p, managerIds: managersOf(p) })).sort((a, b) => a.name.localeCompare(b.name)), byId = new Map(byName.map((p) => [p.id, p])), depts = new Map(departments.data.map((d) => [d.id, d.name]));
     return {
       phase: phase === 'ready' && (people.loading || departments.loading) ? 'loading' : phase,
       switchedOff: me?.active === false, user, me: me!, people: byName, departments: [...departments.data].sort((a, b) => a.order - b.order),

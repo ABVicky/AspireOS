@@ -19,8 +19,8 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
-          "fieldPath": "authorManagerId",
-          "order": "ASCENDING"
+          "fieldPath": "authorManagerIds",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "authorId",
@@ -37,8 +37,8 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
-          "fieldPath": "actorManagerId",
-          "order": "ASCENDING"
+          "fieldPath": "actorManagerIds",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "createdAt",
@@ -79,8 +79,8 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
-          "fieldPath": "assigneeManagerId",
-          "order": "ASCENDING"
+          "fieldPath": "assigneeManagerIds",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "status",
@@ -93,8 +93,8 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
-          "fieldPath": "assigneeManagerId",
-          "order": "ASCENDING"
+          "fieldPath": "assigneeManagerIds",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "completedAt",
@@ -107,8 +107,8 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
-          "fieldPath": "assigneeManagerId",
-          "order": "ASCENDING"
+          "fieldPath": "assigneeManagerIds",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "assigneeId",
@@ -125,8 +125,8 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
-          "fieldPath": "assigneeManagerId",
-          "order": "ASCENDING"
+          "fieldPath": "assigneeManagerIds",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "assigneeId",
@@ -222,7 +222,7 @@
     },
     {
       "collectionGroup": "requests",
-      "fieldPath": "toManagerId",
+      "fieldPath": "toManagerIds",
       "indexes": [
         {
           "order": "ASCENDING",
@@ -242,6 +242,10 @@
         },
         {
           "order": "DESCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        },
+        {
+          "arrayConfig": "CONTAINS",
           "queryScope": "COLLECTION_GROUP"
         }
       ]
@@ -300,7 +304,7 @@
     },
     {
       "collectionGroup": "tasks",
-      "fieldPath": "assigneeManagerId",
+      "fieldPath": "assigneeManagerIds",
       "indexes": [
         {
           "order": "ASCENDING",
@@ -320,6 +324,10 @@
         },
         {
           "order": "DESCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        },
+        {
+          "arrayConfig": "CONTAINS",
           "queryScope": "COLLECTION_GROUP"
         }
       ]
@@ -352,7 +360,7 @@
     },
     {
       "collectionGroup": "updates",
-      "fieldPath": "authorManagerId",
+      "fieldPath": "authorManagerIds",
       "indexes": [
         {
           "order": "ASCENDING",
@@ -372,6 +380,10 @@
         },
         {
           "order": "DESCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        },
+        {
+          "arrayConfig": "CONTAINS",
           "queryScope": "COLLECTION_GROUP"
         }
       ]
@@ -476,6 +488,28 @@
         },
         {
           "order": "DESCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "activity",
+      "fieldPath": "actorId",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "arrayConfig": "CONTAINS",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
           "queryScope": "COLLECTION_GROUP"
         }
       ]

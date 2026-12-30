@@ -16,7 +16,7 @@ export const badLink = (s: string) => s.trim() && !/^https:\/\/.+/.test(s.trim()
 /** Sending work for review, or asking for changes. Both leave a comment, so the reason is never lost. */
 export function MoveDialog({ t, to, save, busy, onClose }: { t: Task; to: 'review' | 'changes'; busy: boolean; save: (words: string, fair: boolean) => Promise<boolean>; onClose: () => void }) {
   const { find } = useSession(); const { list } = useProjects(); const [link, setLink] = useState(''); const [words, setWords] = useState(''); const [tried, setTried] = useState(false); const [fair, setFair] = useState(true); const { rules } = useRules(); const send = to === 'review';
-  const p = list.find((x) => x.id === t.projectId), who = p ? p.ownerIds.map((i) => p.members[i]?.name).filter(Boolean).join(' or ') : find(t.assigneeManagerId ?? '')?.name;
+  const p = list.find((x) => x.id === t.projectId), who = p ? p.ownerIds.map((i) => p.members[i]?.name).filter(Boolean).join(' or ') : (t.assigneeManagerIds ?? []).map((i) => find(i)?.name).filter(Boolean).join(' or ');
   const go = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (send ? badLink(link) : words.trim().length < 2) return; if (await save([words.trim() || (send ? 'Ready for review.' : ''), link.trim()].filter(Boolean).join('\n'), fair)) onClose(); };
   return createPortal(<Dialog title={send ? 'Send for review' : 'Ask for changes'} onClose={onClose}><form onSubmit={go} noValidate><div className="body">
     <p><b>{t.title}</b><br /><span className="soft">{send ? `${who ?? 'A manager'} will check it, then approve it or ask for changes.` : `It goes back to ${find(t.assigneeId)?.name ?? t.assigneeName} with your note.`}</span></p>

@@ -15,7 +15,7 @@ export function useRules() { const r = useLive<RewardRules & { id: string }>('re
 /** The last twelve months: places and champions, newest first. */
 export function useBoards(on = true) { const b = useLive<Board>(on ? 'boards' : null, () => query(collection(db, 'boards'), where(documentId(), '>=', addMonths(thisMonth(), -12)))); return { ...b, data: useMemo(() => [...b.data].sort((x, y) => y.id.localeCompare(x.id)), [b.data]) }; }
 export const useLooksAfter = () => { const { me } = useSession(), { rules } = useRules(); return me.role === 'management' || !!rules?.team.includes(me.id); };
-const whose = (scope: Scope, id: string) => scope === 'all' ? [] : [where(scope === 'me' ? 'personId' : 'managerId', '==', id)];
+const whose = (scope: Scope, id: string) => scope === 'all' ? [] : [scope === 'me' ? where('personId', '==', id) : where('managerIds', 'array-contains', id)];
 export const useLeave = (scope: Scope | null) => { const { me } = useSession(); return useLive<Leave>(scope && `leave:${scope}:${me.id}`, () => query(collection(db, 'leave'), ...whose(scope!, me.id))); };
 export const useMyChecks = (on: boolean, month: string) => { const { me } = useSession(); return useLive<Checks>(on ? `checks:${me.id}:${month}` : null, () => query(collection(db, 'checks'), where('personId', '==', me.id), where('month', '==', month))); };
 /** What this person has asked for. */

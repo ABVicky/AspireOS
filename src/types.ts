@@ -6,8 +6,10 @@ export type Status = 'todo' | 'doing' | 'changes' | 'review' | 'done';
 export type Priority = 'urgent' | 'high' | 'normal' | 'low';
 /** One line of a task's checklist. */
 export interface Step { id: string; t: string; d: boolean }
-export interface PersonFields { name: string; email: string; role: Role; departmentId: string | null; managerId: string | null; jobTitle: string; active: boolean }
-export interface Person extends PersonFields { id: string; photo?: string }
+export interface PersonFields { name: string; email: string; role: Role; departmentId: string | null; managerIds: string[]; jobTitle: string; active: boolean }
+/** People used to have one manager, saved as `managerId`. */
+export interface Older { managerId?: string | null }
+export interface Person extends PersonFields, Older { id: string; photo?: string }
 export interface Department { id: string; name: string; order: number }
 export interface Member { name: string; departmentId: string; kind: Kind; joinedAt: Timestamp | null }
 /** A brand the agency works for. The code calls it a project. */
@@ -28,12 +30,12 @@ export interface Project {
 export interface ClientInfo { contactName: string; phone: string; email: string }
 export interface JoinRequest {
   id: string; projectId: string; projectName: string; fromId: string; fromName: string; toId: string; toName: string;
-  toManagerId: string | null; toDepartmentId: string; kind: 'own' | 'employee' | 'helper'; message: string;
+  toManagerIds: string[]; toDepartmentId: string; kind: 'own' | 'employee' | 'helper'; message: string;
   /** "assigned": given by their manager or management, so there is nothing to accept. */
   status: 'assigned' | 'pending' | 'accepted' | 'declined' | 'cancelled' | 'removed'; declineReason: string; seen: boolean; createdAt: Timestamp | null; respondedAt: Timestamp | null;
 }
 export interface Task {
-  id: string; projectId: string | null; projectName: string; title: string; details: string; assigneeId: string; assigneeName: string; assigneeManagerId: string | null;
+  id: string; projectId: string | null; projectName: string; title: string; details: string; assigneeId: string; assigneeName: string; assigneeManagerIds: string[];
   priority: Priority; steps: Step[]; comments: number;
   /** Type of work and platform, from work.ts. Either can be empty. */
   kind: string; platform: string;
@@ -79,19 +81,19 @@ export interface RewardRules {
   team: string[];
 }
 /** One person's daily updates in one month, by day. */
-export interface Checks { id: string; personId: string; managerId: string | null; month: string; days: Record<string, { at: Timestamp | null; n: number; notes: string[] }> }
-export interface Leave { id: string; personId: string; managerId: string | null; from: string; to: string; byId: string; byName: string; createdAt: Timestamp | null }
+export interface Checks { id: string; personId: string; managerIds: string[]; month: string; days: Record<string, { at: Timestamp | null; n: number; notes: string[] }> }
+export interface Leave { id: string; personId: string; managerIds: string[]; from: string; to: string; byId: string; byName: string; createdAt: Timestamp | null }
 /** Someone asking for more time. */
 export interface Ask {
-  id: string; type: 'time'; personId: string; personName: string; managerId: string | null; to: string[];
+  id: string; type: 'time'; personId: string; personName: string; managerIds: string[]; to: string[];
   projectId: string | null; projectName: string; taskId: string; taskKey: string; title: string; due: string; want: string; why: string;
   status: 'open' | 'yes' | 'no' | 'gone'; answer: string; answeredBy: string; createdAt: Timestamp | null; answeredAt: Timestamp | null;
 }
 export interface RewardEvent { id: string; kind: PointKind; day: string; n: number; title?: string; task?: string; off?: 'pilot' | 'asked' }
 export interface Result { time: number | null; quality: number | null; daily: number | null; score: number | null; points: number; done: number; missed: number; events: RewardEvent[] }
 /** A saved month for one person, written each Monday. */
-export interface SavedResult extends Result { id: string; month: string; personId: string; managerId: string | null }
+export interface SavedResult extends Result { id: string; month: string; personId: string; managerIds: string[] }
 /** The part of a month everyone may see. The id is the month, `week` the Monday it was worked out, and `final` means it will not change again. */
 export interface Board { id: string; places: Record<string, { p: number; of: number }>; top: Record<string, { id: string; s: number }[]>; winners: Partial<Record<AwardId, string>>; week: string; final: boolean; updatedAt: Timestamp | null }
 export interface Rating { n: number; note: string; byName: string }
-export interface QuarterReview { id: string; quarter: string; personId: string; managerId: string | null; manager: Rating | null; management: Rating | null }
+export interface QuarterReview { id: string; quarter: string; personId: string; managerIds: string[]; /** One from each manager, by their id. */ managers?: Record<string, Rating>; management?: Rating | null }

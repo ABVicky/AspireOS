@@ -41,7 +41,7 @@ export function DashboardPage() {
   const show = (all: boolean) => { const n = new URLSearchParams(sp); if (all) n.delete('of'); else n.set('of', 'me'); setSp(n, { replace: true }); };
   const tasks = [...new Map((!wide ? mine.data : boss ? [...done.data, ...open.data] : [...team.data, ...mine.data]).map((t) => [taskKey(t), t])).values()];
   const from = wide ? boss ? [projects, open, done] : [projects, team, mine] : [projects, mine]; const error = from.map((x) => x.error).find(Boolean);
-  const group = !wide ? undefined : boss ? people.filter((x) => x.active) : people.filter((x) => x.active && (x.managerId === me.id || x.id === me.id));
+  const group = !wide ? undefined : boss ? people.filter((x) => x.active) : people.filter((x) => x.active && (x.managerIds.includes(me.id) || x.id === me.id));
   return <><header className="page"><div><PageTitle>{!wide ? 'Your dashboard' : boss ? 'Agency dashboard' : 'Team dashboard'}</PageTitle><p className="soft">{!wide ? 'How your own work is going.' : boss ? 'How work is going across every brand and team.' : 'How work is going for you and the people who report to you.'}</p></div>
       {(boss || lead) && <Slide className="tabs views" role="group" aria-label="Whose work"><button type="button" aria-pressed={wide} onClick={() => show(true)}>{boss ? 'Agency' : 'Team'}</button><button type="button" aria-pressed={!wide} onClick={() => show(false)}>Just you</button></Slide>}</header>
     {error ? <Problem>{error}</Problem> : <Dashboard loading={from.some((x) => x.loading)} p={me} group={group} tasks={tasks} canOpen={new Set(projects.list.map((x) => x.id))} brands={boss && wide ? projects.list : undefined} />}</>;

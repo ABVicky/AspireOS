@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Firestore } from 'firebase/firestore';
+import { collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Firestore } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import * as data from '../src/data';
+import { managersOf } from '../src/lib';
 import { CHECKED, OUTPUTS, pageLink, pageProblem, PLANS, PLATFORMS, POSTS, RESULTS, resultKey, SERVICES, USUAL, WORK, workOf } from '../src/work';
 import { monthOf, OPEN } from '../src/lib';
 import type { JoinRequest, Meeting, Person, Project, Status, Task } from '../src/types';
@@ -152,14 +153,14 @@ describe('privacy', () => {
   });
   test('a manager sees their own people, not others', async () => {
     const id = await live(); await add('zoya', id, 'ananya');
-    const tasks = (w: string, f: string, v: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where(f, '==', v)));
-    expect((await yes(tasks('divya', 'assigneeManagerId', 'divya'))).size).toBe(1);
-    await no(tasks('divya', 'assigneeManagerId', 'sameer'));
+    const tasks = (w: string, f: string, v: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where(f, f.endsWith('Ids') ? 'array-contains' : '==', v)));
+    expect((await yes(tasks('divya', 'assigneeManagerIds', 'divya'))).size).toBe(1);
+    await no(tasks('divya', 'assigneeManagerIds', 'sameer'));
     await no(tasks('divya', 'assigneeId', 'zoya'));
     await no(getDocs(collection(as('divya'), 'projects', id, 'tasks')));
-    await yes(getDocs(query(collectionGroup(as('divya'), 'requests'), where('toManagerId', '==', 'divya'))));
-    await yes(getDocs(query(collectionGroup(as('divya'), 'updates'), where('authorManagerId', '==', 'divya'), where('authorId', '==', 'ananya'))));
-    await yes(getDocs(query(collectionGroup(as('divya'), 'activity'), where('actorManagerId', '==', 'divya'))));
+    await yes(getDocs(query(collectionGroup(as('divya'), 'requests'), where('toManagerIds', 'array-contains', 'divya'))));
+    await yes(getDocs(query(collectionGroup(as('divya'), 'updates'), where('authorManagerIds', 'array-contains', 'divya'), where('authorId', '==', 'ananya'))));
+    await yes(getDocs(query(collectionGroup(as('divya'), 'activity'), where('actorManagerIds', 'array-contains', 'divya'))));
     await no(getDocs(collectionGroup(as('divya'), 'activity')));
     await yes(getDocs(collectionGroup(as('meera'), 'activity')));
   });
@@ -208,13 +209,13 @@ describe('tasks', () => {
 });
 
 describe('accounts', () => {
-  const invite = { name: 'New Person', email: 'new@example.com', role: 'employee' as const, departmentId: 'design', managerId: 'divya', jobTitle: 'Designer', active: true };
+  const invite = { name: 'New Person', email: 'new@example.com', role: 'employee' as const, departmentId: 'design', managerIds: ['divya'], jobTitle: 'Designer', active: true };
   test('only invited, verified people get in, exactly as invited', async () => {
     await no(data.invitePerson(as('divya'), invite)); await yes(data.invitePerson(as('meera'), invite));
     const N = 'new@example.com';
     await no(data.claimInvite(as('n1', false, N), 'n1', invite));
     await no(data.claimInvite(as('n2', true, 'other@example.com'), 'n2', { ...invite, email: 'other@example.com' }));
-    await no(data.claimInvite(as('n1', true, N), 'n1', { ...invite, role: 'management', departmentId: null, managerId: null }));
+    await no(data.claimInvite(as('n1', true, N), 'n1', { ...invite, role: 'management', departmentId: null, managerIds: [] }));
     await yes(data.claimInvite(as('n1', true, N), 'n1', invite));
     await yes(getDocs(collection(as('n1', true, N), 'users')));
   });
@@ -228,9 +229,43 @@ describe('accounts', () => {
   test('changing manager moves what the new manager can see', async () => {
     const id = await live(); await add('zoya', id, 'ananya');
     const { id: _, ...f } = await person('ananya');
-    await yes(data.updatePerson(as('meera'), await person('ananya'), { ...f, departmentId: 'web', managerId: 'nikhil' }));
-    const r = await getDocs(query(collectionGroup(as('nikhil'), 'tasks'), where('assigneeManagerId', '==', 'nikhil')));
+    await yes(data.updatePerson(as('meera'), await person('ananya'), { ...f, departmentId: 'web', managerIds: ['nikhil'] }));
+    const r = await getDocs(query(collectionGroup(as('nikhil'), 'tasks'), where('assigneeManagerIds', 'array-contains', 'nikhil')));
     expect(r.size).toBe(1);
+  });
+  test('someone with two managers is seen, given work and put on brands by both, and by nobody else', async () => {
+    const id = await live(); await add('zoya', id, 'ananya'); await yes(data.setManagers(as('meera'), await person('ananya'), ['divya', 'sameer'])); const own = await yes(give('ananya', 'ananya'));
+    const seen = (w: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where('assigneeManagerIds', 'array-contains', w), where('assigneeId', '==', 'ananya')));
+    for (const w of ['divya', 'sameer']) expect((await yes(seen(w))).size).toBe(2);
+    for (const w of ['divya', 'sameer']) { await yes(give(w, 'ananya')); await yes(data.editTask(as(w), await person(w), await loose(own), { ...task, assigneeId: 'ananya', title: `Checked by ${w}` }, await person('ananya'))); }
+    await no(give('priya', 'ananya')); await no(getDoc(doc(as('priya'), 'tasks', own)));
+    const b = await start('meera', 'divya', { ...brand, name: 'Second' }), c = await start('meera', 'sameer', { ...brand, name: 'Third' }); await yes(put('divya', b, 'ananya')); await yes(put('sameer', c, 'ananya'));
+    await yes(data.setManagers(as('meera'), await person('ananya'), ['sameer'])); await no(getDoc(doc(as('divya'), 'tasks', own))); await no(give('divya', 'ananya')); await yes(give('sameer', 'ananya'));
+  });
+  test('only management chooses managers: up to five different ones, and only managers', async () => {
+    const set = (w: string, l: string[]) => updateDoc(doc(as(w), 'users', 'zoya'), { managerIds: l }); for (const w of ['sameer', 'zoya', 'divya']) await no(set(w, ['sameer', 'divya']));
+    for (const bad of [['karan'], ['sameer', 'zoya'], ['sameer', 'sameer'], ['nobody'], ['meera']]) await no(set('meera', bad)); await no(updateDoc(doc(as('meera'), 'users', 'divya'), { managerIds: ['sameer'] }));
+    await admin(async (db) => { for (const i of ['m5', 'm6']) await setDoc(doc(db, 'users', i), { ...(await person('divya')), email: `${i}@example.com` }); }); await yes(set('meera', ['sameer', 'divya', 'priya', 'nikhil', 'm5'])); await no(set('meera', ['sameer', 'divya', 'priya', 'nikhil', 'm5', 'm6']));
+  });
+  test('records from when people had one manager keep working, and are moved to the new form', async () => {
+    const id = await live(), t = await add('zoya', id, 'ananya'), own = await give('ananya', 'ananya'); await data.postUpdate(as('ananya'), await person('ananya'), await project(id), 'Half done', '');
+    // Turns everything back into the older form.
+    await admin(async (db) => {
+      const back = async (list: Awaited<ReturnType<typeof getDocs>>) => { for (const d of list.docs) { const o: Record<string, unknown> = {}; for (const [k, v] of Object.entries(d.data() as object)) if (/anagerIds$/.test(k)) { o[k.slice(0, -1)] = v[0] ?? null; o[k] = deleteField(); } if (Object.keys(o).length) await updateDoc(d.ref, o); } };
+      for (const g of ['tasks', 'updates', 'requests', 'activity']) await back(await getDocs(collectionGroup(db, g))); await back(await getDocs(collection(db, 'users')));
+      await setDoc(doc(db, 'invites', 'old@example.com'), { name: 'Old Invite', email: 'old@example.com', role: 'employee', departmentId: 'design', managerId: 'divya', jobTitle: '', active: true });
+      await setDoc(doc(db, 'reviews', '2026-Q3_ananya'), { quarter: '2026-Q3', personId: 'ananya', managerId: 'divya', manager: { n: 70, note: '', byName: 'Divya Menon' } });
+    });
+    await yes(data.setManagers(as('meera'), await person('kabir'), ['divya'])); expect(await person('kabir')).not.toHaveProperty('managerId'); // Edited before it was moved.
+    expect((await person('ananya')).managerIds).toBeUndefined(); const older = async (w: string) => { const p = await person(w); return { ...p, managerIds: managersOf(p) }; };
+    await yes(data.setTaskStatus(as('ananya'), await older('ananya'), await taskOf(id, t), 'doing')); await yes(data.addTask(as('divya'), await older('divya'), null, { ...task, assigneeId: 'ananya' }, await older('ananya')));
+    const all = await admin(async (db) => (await getDocs(collection(db, 'users'))).docs.map((d) => ({ ...d.data(), id: d.id }) as Person)); await yes(data.moveManagers(as('meera'), all.map((p) => ({ ...p, managerIds: managersOf(p) }))));
+    const a = await person('ananya'); expect(a.managerIds).toEqual(['divya']); expect('managerId' in a).toBe(false); expect((await person('meera')).managerIds).toEqual([]); expect((await person('kabir')).managerIds).toEqual(['divya']);
+    for (const [g, k, n] of [['tasks', 'assigneeManagerIds', 3], ['updates', 'authorManagerIds', 1], ['requests', 'toManagerIds', 1]] as const) { const r = await yes(getDocs(query(collectionGroup(as('divya'), g), where(k, 'array-contains', 'divya')))); expect([g, r.size]).toEqual([g, n]); expect(r.docs.some((d) => k.slice(0, -1) in d.data())).toBe(false); }
+    expect((await yes(getDocs(query(collectionGroup(as('divya'), 'activity'), where('actorManagerIds', 'array-contains', 'divya'))))).size).toBeGreaterThan(0); expect((await loose(own)).assigneeManagerIds).toEqual(['divya']);
+    const v = (await yes(getDoc(doc(as('divya'), 'reviews', '2026-Q3_ananya')))).data()!; expect(v.managers.divya.n).toBe(70); expect('manager' in v).toBe(false);
+    const inv = (await getDoc(doc(as('meera'), 'invites', 'old@example.com'))).data()!; expect(inv.managerIds).toEqual(['divya']); expect('managerId' in inv).toBe(false);
+    const line = (await admin((db) => getDocs(collection(db, 'projects', id, 'activity')))).docs[0]; await no(updateDoc(doc(as('meera'), line.ref.path), { actorManagerIds: ['sameer'] })); await no(updateDoc(doc(as('meera'), line.ref.path), { text: 'changed' }));
   });
   test('signed-out and unverified people see nothing; logs cannot be changed', async () => {
     const id = await live();
@@ -245,7 +280,7 @@ describe('accounts', () => {
 // Each of these was a real gap found by the security review.
 describe('gaps found in review stay closed', () => {
   test('an invitation works once', async () => {
-    const i = { name: 'New Person', email: 'new@example.com', role: 'employee' as const, departmentId: 'design', managerId: 'divya', jobTitle: '', active: true };
+    const i = { name: 'New Person', email: 'new@example.com', role: 'employee' as const, departmentId: 'design', managerIds: ['divya'], jobTitle: '', active: true };
     await data.invitePerson(as('meera'), i);
     await no(setDoc(doc(as('n1', true, i.email), 'users', 'n1'), { ...i, createdAt: serverTimestamp() }));
     await yes(data.claimInvite(as('n1', true, i.email), 'n1', i));
@@ -277,7 +312,7 @@ describe('gaps found in review stay closed', () => {
   test('removed people cannot keep writing to the log', async () => {
     const id = await live(); const pr = await project(id), a = await person('ananya');
     await data.removeMember(as('sameer'), await person('sameer'), pr, 'ananya');
-    await no(setDoc(doc(as('ananya'), 'projects', id, 'activity', 'x'), { projectId: id, projectName: pr.name, actorId: 'ananya', actorName: a.name, actorManagerId: a.managerId, text: 'still here', createdAt: serverTimestamp() }));
+    await no(setDoc(doc(as('ananya'), 'projects', id, 'activity', 'x'), { projectId: id, projectName: pr.name, actorId: 'ananya', actorName: a.name, actorManagerIds: a.managerIds, text: 'still here', createdAt: serverTimestamp() }));
   });
   test('work survives a rename, a removal and a leaver', async () => {
     const id = await live(); const t = await add('sameer', id, 'zoya'), u = await add('sameer', id, 'ananya');
@@ -358,10 +393,10 @@ describe('gaps found in review stay closed', () => {
     expect((await yes(by('ananya', 'ananya'))).size).toBe(1); await no(by('zoya', 'ananya'));
   });
   test('the agency log cannot be forged or changed', async () => {
-    const line = { projectId: null, projectName: '', actorId: 'zoya', actorName: 'Zoya Ali', actorManagerId: 'sameer', text: 'did a thing', createdAt: serverTimestamp() };
+    const line = { projectId: null, projectName: '', actorId: 'zoya', actorName: 'Zoya Ali', actorManagerIds: ['sameer'], text: 'did a thing', createdAt: serverTimestamp() };
     const ref = doc(as('zoya'), 'activity', 'x'); await yes(setDoc(ref, line)); await no(updateDoc(ref, { text: 'other' })); await no(deleteDoc(ref));
     await no(setDoc(doc(as('zoya'), 'activity', 'y'), { ...line, actorId: 'meera' })); await no(getDoc(doc(as('harsh'), 'activity', 'x')));
-    expect((await yes(getDocs(query(collectionGroup(as('sameer'), 'activity'), where('actorManagerId', '==', 'sameer'))))).size).toBe(1);
+    expect((await yes(getDocs(query(collectionGroup(as('sameer'), 'activity'), where('actorManagerIds', 'array-contains', 'sameer'))))).size).toBe(1);
   });
   test('people set only their own picture; management can only remove one', async () => {
     const pic = 'data:image/jpeg;base64,/9j/4AAQ+w=='; const mine = (who: string, id: string, photo: unknown) => updateDoc(doc(as(who), 'users', id), { photo });

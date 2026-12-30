@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { PORTS, startTestDb } from './test-db.mjs';
 import { basename, extname, join, normalize } from 'node:path';
-const GROUPS = [['workflow', 'settings', 'rewards'], ['review-flow', 'dashboard', 'phone'], ['tasks', 'home'], ['work', 'motion']];
+const GROUPS = [['workflow', 'settings', 'rewards'], ['review-flow', 'dashboard', 'phone'], ['tasks', 'home', 'people'], ['work', 'motion']];
 const only = process.argv.slice(2), extra = only.filter((x) => x.endsWith('.mjs')), names = only.filter((x) => !x.endsWith('.mjs'));
 const groups = GROUPS.map((g) => g.filter((n) => !only.length || names.includes(n)).map((n) => `tests/${n}.e2e.mjs`)); extra.forEach((x, i) => groups[i % groups.length].push(x));
 const run = (cmd, args, env) => new Promise((ok) => { let out = ''; const k = spawn(cmd, args, { env: { ...process.env, ...PORTS, ...env } }); k.stdout.on('data', (d) => { out += d; }); k.stderr.on('data', (d) => { out += d; }); k.on('exit', (code) => ok({ code, out })); });

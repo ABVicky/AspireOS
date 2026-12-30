@@ -34,7 +34,7 @@ export function Home() {
   if (!loading && !first.current) first.current = [today(), ...slots].find((s) => tasks.some((t) => open(t) && inSlot(s)(t))) ?? today();
   const slot = [picked, first.current].find((s) => s && slots.includes(s)) ?? today();
   const P = projects.list; const name = me.name.split(' ')[0];
-  const live = P.filter((p) => p.stage === 'active'), own = live.filter((p) => p.ownerIds.includes(me.id)); const hasTeam = people.some((x) => x.active && x.managerId === me.id);
+  const live = P.filter((p) => p.stage === 'active'), own = live.filter((p) => p.ownerIds.includes(me.id)); const hasTeam = people.some((x) => x.active && x.managerIds.includes(me.id));
   // Brands that cannot move on until this person does something.
   const wait = (boss ? live.flatMap((p): [Project, string, string, string][] => p.ownerIds.every((i) => find(i)?.active === false) ? [[p, 'Its manager has left. Add another one.', 'Add a manager', '']] : [])
     : own.flatMap((p): [Project, string, string, string][] => p.memberIds.length === 1 && hasTeam ? [[p, 'Nobody is on it yet.', 'Choose your team', '']] : toPlan(p) ? [[p, `Nothing is planned for ${monthName(toPlan(p))} yet.`, 'Plan the month', '']] : []));
@@ -116,7 +116,7 @@ function Places({ tasks, all }: { tasks: Task[]; all: boolean }) {
   return <Panel title="Work by platform"><ul className="rows places-list">{rows.map(([x, l]) => { const late = l.filter((t) => t.dueDate < today()).length; return <li key={x}><Link to={`/tasks?${all ? 'who=all&' : ''}platform=${x}`}><PlatformMark name={x} /><span className="lead"><b>{x}</b></span><Load n={`${l.length} open`} late={late} /></Link></li>; })}</ul></Panel>;
 }
 function Team({ tasks }: { tasks: Task[] }) {
-  const { me, people } = useSession(); const team = people.filter((p) => p.managerId === me.id && p.active); if (!team.length) return null;
+  const { me, people } = useSession(); const team = people.filter((p) => p.managerIds.includes(me.id) && p.active); if (!team.length) return null;
   const load = (p: Person) => tasks.filter((t) => t.assigneeId === p.id && open(t)); const max = Math.max(1, ...team.map((p) => load(p).length));
   return <Panel id="team" title="Your team" side={<Link to="/tasks?who=all">See their tasks</Link>}><ul className="rows loads">{team.map((p) => { const o = load(p), late = o.filter((t) => t.dueDate < today()).length; return <li key={p.id}><Link to={`/people/${p.id}`}><Avatar id={p.id} name={p.name} dept={p.departmentId} /><span className="lead"><b>{p.name}</b><span className="bar" aria-hidden="true"><i style={fill(o.length / max)} /></span></span><Load n={o.length ? `${o.length} open` : 'Free'} late={late} /></Link></li>; })}</ul></Panel>;
 }

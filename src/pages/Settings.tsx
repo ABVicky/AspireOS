@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { setPhoto } from '../data';
 import { auth, db } from '../firebase';
-import { roleText } from '../lib';
+import { names, roleText } from '../lib';
 import { shrinkPhoto } from '../picture';
 import { useAct, useSession } from '../state';
 import { Avatar, Btn, PageTitle } from '../ui';
@@ -14,7 +14,7 @@ const Row = ({ title, text, children }: { title: string; text: string; children:
 
 export function SettingsPage() {
   const { me, deptName, find, leave } = useSession(); const { act, busy, say } = useAct(); const go = useNavigate(); const pick = useRef<HTMLInputElement>(null); const [guide, setGuide] = useState(false);
-  const boss = me.managerId ? find(me.managerId)?.name : null;
+  const boss = names(me.managerIds.map((i) => find(i)?.name ?? 'Unknown'));
   const choose = async (f: File | undefined) => { if (!f) return; let p: string; try { p = await shrinkPhoto(f); } catch (e) { say((e as Error).message, true); return; } await act(() => setPhoto(db, me.id, p), 'Profile picture updated'); };
   return <><header className="page"><div><PageTitle>Settings</PageTitle><p className="soft">Your profile, password and help.</p></div></header>
     <div className="settings">
