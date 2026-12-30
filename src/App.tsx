@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, FolderKanban, History, House, Inbox, ListChecks, Menu, Search, Send, Settings, Users } from 'lucide-react';
+import { Award, ChartNoAxesColumn, FolderKanban, History, House, Inbox, ListChecks, Menu, Search, Send, Settings, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { BRAND, inReview, lastHere, roleText, taskRights, toFinish, today } from './lib';
@@ -9,6 +9,7 @@ import { TaskPanel } from './pages/TaskPanel';
 import { RequestPopup, RequestsPage } from './pages/Requests';
 import { Slide, comeIn } from './motion';
 import { Brands, useLoadProjects, useTasksOf } from './queries';
+import { useCount, useDue, useRules } from './rewards';
 import { useAct, useSession } from './state';
 import type { Project, Status, Task } from './types';
 import { Avatar, BrandMark, Dialog, part, Empty, Loading, Skeleton } from './ui';
@@ -16,11 +17,11 @@ import { Avatar, BrandMark, Dialog, part, Empty, Loading, Skeleton } from './ui'
 export const Logo = () => <span className="logo"><img src="/orbit.svg" width={634} height={225} alt={BRAND} /></span>;
 
 // Home loads first. The other pages follow quietly, so opening one is instant.
-const load = { activity: () => import('./pages/Activity'), brand: () => import('./pages/Brand'), dashboard: () => import('./pages/Dashboard'), people: () => import('./pages/People'), posts: () => import('./pages/Posts'), projects: () => import('./pages/Projects'), settings: () => import('./pages/Settings'), tasks: () => import('./pages/Workspace') };
+const load = { activity: () => import('./pages/Activity'), brand: () => import('./pages/Brand'), dashboard: () => import('./pages/Dashboard'), people: () => import('./pages/People'), posts: () => import('./pages/Posts'), rewards: () => import('./pages/Rewards'), projects: () => import('./pages/Projects'), settings: () => import('./pages/Settings'), tasks: () => import('./pages/Workspace') };
 const page = <K extends string>(get: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => get().then((m) => ({ default: m[name] })));
-const ActivityPage = page(load.activity, 'ActivityPage'), BrandPage = page(load.brand, 'BrandPage'), DashboardPage = page(load.dashboard, 'DashboardPage'), PeoplePage = page(load.people, 'PeoplePage'), PersonPage = page(load.people, 'PersonPage'), PostsPage = page(load.posts, 'PostsPage'), ProjectPage = page(load.projects, 'ProjectPage'), ProjectsPage = page(load.projects, 'ProjectsPage'), SettingsPage = page(load.settings, 'SettingsPage'), WorkspacePage = page(load.tasks, 'WorkspacePage');
+const ActivityPage = page(load.activity, 'ActivityPage'), BrandPage = page(load.brand, 'BrandPage'), DashboardPage = page(load.dashboard, 'DashboardPage'), PeoplePage = page(load.people, 'PeoplePage'), PersonPage = page(load.people, 'PersonPage'), PostsPage = page(load.posts, 'PostsPage'), ProjectPage = page(load.projects, 'ProjectPage'), ProjectsPage = page(load.projects, 'ProjectsPage'), RewardsPage = page(load.rewards, 'RewardsPage'), SettingsPage = page(load.settings, 'SettingsPage'), WorkspacePage = page(load.tasks, 'WorkspacePage');
 
-const ORDER = ['', 'tasks', 'posts', 'projects', 'dashboard', 'requests', 'people', 'activity', 'settings'];
+const ORDER = ['', 'tasks', 'posts', 'projects', 'dashboard', 'rewards', 'requests', 'people', 'activity', 'settings'];
 /** Which side a page comes from: its place in the menu, or deeper and back within the same part of the app. */
 const way = (from: string, to: string) => { const a = from.split('/').slice(1), b = to.split('/').slice(1); return a[0] === b[0] ? Math.sign(b.length - a.length) : Math.sign(ORDER.indexOf(b[0]) - ORDER.indexOf(a[0])); };
 
@@ -45,6 +46,8 @@ function Shell() {
   useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
   const brands = useLoadProjects(), { list } = brands; const mineBrands = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 7);
   const mine = useTasksOf(me.id); const due = mine.data.filter((t) => toFinish(t) && t.dueDate <= today()).length; useNewTasks(mine, list); useReviews(list); const waiting = list.reduce((n, p) => n + (p.ownerIds.includes(me.id) ? inReview(p).length : 0), 0);
+  // Hidden from everyone else until management starts it.
+  const rewards = !!useRules().rules || me.role === 'management', uncounted = useDue();
   const arrived = useRef(pathname); const route = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const want = back ? spots.current.get(key) ?? 0 : 0; scrollTo(0, want); if (!want) return;
@@ -58,7 +61,7 @@ function Shell() {
   useEffect(() => { if (hash) document.querySelector(hash)?.scrollIntoView({ block: 'start' }); }, [hash]);
   const links = [
     { to: '/', label: 'Home', icon: House, count: waiting, say: 'to review' }, { to: '/tasks', label: me.role === 'management' ? 'Tasks' : 'My tasks', short: 'Tasks', icon: ListChecks, count: due, say: 'due today or late' }, { to: '/posts', label: 'Posts', icon: Send }, { to: '/projects', label: 'Brands', short: 'Brands', icon: FolderKanban },
-    { to: '/dashboard', label: 'Dashboard', icon: ChartNoAxesColumn },
+    { to: '/dashboard', label: 'Dashboard', icon: ChartNoAxesColumn }, ...(rewards ? [{ to: '/rewards', label: 'Rewards', icon: Award }] : []),
     ...(me.role === 'management' ? [] : [{ to: '/requests', label: 'Requests', icon: Inbox, count: incoming.length }]),
     { to: '/people', label: 'People', icon: Users }, ...(me.role === 'employee' ? [] : [{ to: '/activity', label: 'Activity', icon: History }]),
   ];
@@ -78,7 +81,7 @@ function Shell() {
       <div className="route" ref={route}><Suspense fallback={<Skeleton />}><Routes>
         <Route path="/" element={<Home />} /><Route path="/projects" element={<ProjectsPage />} /><Route path="/projects/new" element={<BrandPage />} />
         <Route path="/projects/:id" element={<ProjectPage />} /><Route path="/projects/:id/edit" element={<BrandPage />} />
-        <Route path="/tasks" element={<WorkspacePage />} /><Route path="/dashboard" element={<DashboardPage />} /><Route path="/posts" element={<PostsPage />} /><Route path="/requests" element={<RequestsPage />} /><Route path="/people" element={<PeoplePage />} /><Route path="/people/:id" element={<PersonPage />} />
+        <Route path="/tasks" element={<WorkspacePage />} /><Route path="/dashboard" element={<DashboardPage />} /><Route path="/rewards" element={<RewardsPage />} /><Route path="/posts" element={<PostsPage />} /><Route path="/requests" element={<RequestsPage />} /><Route path="/people" element={<PeoplePage />} /><Route path="/people/:id" element={<PersonPage />} />
         <Route path="/settings" element={<SettingsPage />} /><Route path="/activity" element={<ActivityPage />} /><Route path="*" element={<Empty action={<Link className="btn plain" to="/">Go to Home</Link>}>This page does not exist.</Empty>} />
       </Routes></Suspense></div>
     </main>
@@ -87,10 +90,12 @@ function Shell() {
       <ul>{[...rest, { to: '/settings', label: 'Settings', icon: Settings, count: 0 }].map(({ to, label, icon: I, count }: { to: string; label: string; icon: typeof House; count?: number }) => <li key={to}><NavLink to={to} onClick={() => setMenu(false)}><I size={21} aria-hidden="true" />{label}{!!count && <span className="count">{count}<span className="sr"> waiting</span></span>}</NavLink></li>)}</ul>
       {mineBrands.length > 0 && <><h3>{me.role === 'management' ? 'Open brands' : 'Your brands'}</h3><ul>{mineBrands.map((p) => <li key={p.id}><NavLink to={`/projects/${p.id}`} onClick={() => setMenu(false)}><BrandMark id={p.id} name={p.name} size="s" />{p.name}</NavLink></li>)}</ul></>}</nav></Dialog>}
     {search && <SearchDialog pages={[...links, { to: '/settings', label: 'Settings', icon: Settings }]} onClose={() => setSearch(false)} />}
-    <TaskPanel />
+    {uncounted.length > 0 && <Count key={uncounted.join()} months={uncounted} />}<TaskPanel />
     <RequestPopup />
   </div></Brands>;
 }
+/** Works out the rewards, quietly, the first time management has Orbit open on or after a Monday. */
+function Count({ months }: { months: string[] }) { useCount(months); return null; }
 /** Tells a brand's manager when work arrives for review while the app is open. */
 function useReviews(list: Project[]) {
   const { me } = useSession(); const { say } = useAct(); const known = useRef<Map<string, Set<string>>>(new Map());

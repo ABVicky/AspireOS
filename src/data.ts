@@ -1,7 +1,7 @@
 // Every change the app can make. Each one is a single batch, so it saves completely or not at all.
 import { arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDocs, increment, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type DocumentReference, type Firestore, type WriteBatch } from 'firebase/firestore';
 import { POSTS } from './work';
-import type { BrandFields, ClientInfo, JoinRequest, Meeting, MeetingFields, Person, PersonFields, Project, ReportFields, Status, Step, Task, TaskFields } from './types';
+import type { Ask, Board, BrandFields, ClientInfo, Leave, Rating, Result, RewardRules, JoinRequest, Meeting, MeetingFields, Person, PersonFields, Project, ReportFields, Status, Step, Task, TaskFields } from './types';
 
 const now = serverTimestamp;
 const projectRef = (db: Firestore, id: string) => doc(db, 'projects', id);
@@ -131,6 +131,7 @@ export async function addTask(db: Firestore, me: Person, p: Project | null, t: T
   b.set(ref, {
     ...t, projectId: p?.id ?? null, projectName: p?.name ?? '', steps: checklist.map((x, i) => ({ id: `s${i}`, t: x, d: false })), comments: 0, assigneeName: assignee.name, assigneeManagerId: assignee.managerId,
     createdBy: me.id, createdByName: me.name, status: 'todo', createdAt: now(), completedAt: null, sentAt: null, postedOn: '', liveLink: '',
+    size: t.size ?? 'medium', agreedDue: t.dueDate, givenAt: now(), firstSent: null, returns: 0,
   });
   also?.(b, ref.id);
   if (p) b.update(projectRef(db, p.id), index(ref.id, 'todo', t.dueDate, t.assigneeId, t.kind));
@@ -138,21 +139,26 @@ export async function addTask(db: Firestore, me: Person, p: Project | null, t: T
   await b.commit();
   return ref.id;
 }
-export async function editTask(db: Firestore, me: Person, t: Task, f: TaskFields, assignee: { name: string; managerId: string | null }) {
+export async function editTask(db: Firestore, me: Person, t: Task, f: TaskFields, assignee: { name: string; managerId: string | null }, judge = false) {
   const b = writeBatch(db), on = POSTS.includes(f.kind) ? t.postedOn : ''; // Only posts go live.
-  b.update(taskRef(db, t), { ...f, postedOn: on, ...(f.assigneeId === t.assigneeId ? {} : { assigneeName: assignee.name, assigneeManagerId: assignee.managerId }) });
+  // A manager's new date is an agreed one. Someone moving their own date keeps the old one for points, and the change is logged.
+  const due = judge ? f.dueDate : t.agreedDue ?? t.dueDate, { size, ...rest } = f, moved = f.dueDate !== t.dueDate;
+  b.update(taskRef(db, t), { ...rest, ...(size && judge ? { size } : {}), ...(moved ? { agreedDue: due } : {}), postedOn: on,
+    ...(f.assigneeId === t.assigneeId ? {} : { assigneeName: assignee.name, assigneeManagerId: assignee.managerId, givenAt: now(), firstSent: null, returns: 0 }) });
   if (t.projectId) b.update(projectRef(db, t.projectId), index(t.id, t.status, f.dueDate, f.assigneeId, f.kind, on));
-  log(b, db, me, place(t), f.assigneeId === t.assigneeId ? `edited the task "${f.title}"` : `gave the task "${f.title}" to ${assignee.name}`);
+  log(b, db, me, place(t), f.assigneeId === t.assigneeId ? moved ? `moved the due date of "${f.title}" from ${t.dueDate} to ${f.dueDate}` : `edited the task "${f.title}"` : `gave the task "${f.title}" to ${assignee.name}`);
   await b.commit();
 }
 const did = (from: Status, to: Status) => to === 'done' ? from === 'review' ? 'approved' : 'finished' : to === 'review' ? 'sent for review' : to === 'changes' ? 'asked for changes' : to === 'doing' ? from === 'review' ? 'took back from review' : 'started' : 'moved back to "To do"';
-/** Moves a task along the board. `words` go into its comments, marked as part of the review. */
-export async function setTaskStatus(db: Firestore, me: Person, t: Task, status: Status, words = '') {
+/** Moves a task along the board. `words` go into its comments, marked as part of the review.
+ * For points: `fair` says changes were asked for because of the work, not because the brief changed. */
+export async function setTaskStatus(db: Firestore, me: Person, t: Task, status: Status, words = '', { fair = true } = {}) {
   const b = writeBatch(db), ref = taskRef(db, t), done = status === 'done';
   b.update(ref, {
     status, completedAt: done ? now() : null, ...(status === 'review' ? { sentAt: now() } : done ? {} : { sentAt: null }),
     // Work that is open again is no longer live.
-    ...(done ? {} : { postedOn: '' }), ...(words ? { comments: increment(1) } : {}),
+    ...(done ? {} : { postedOn: '' }),
+    ...(status === 'review' && !t.firstSent ? { firstSent: now() } : {}), ...(status === 'changes' && t.status !== 'changes' && fair ? { returns: (t.returns ?? 0) + 1 } : {}), ...(words ? { comments: increment(1) } : {}),
   });
   if (words) b.set(doc(collection(ref, 'comments')), { authorId: me.id, authorName: me.name, text: words, createdAt: now(), about: status });
   if (t.projectId) b.update(projectRef(db, t.projectId), index(t.id, status, t.dueDate, t.assigneeId, t.kind, done ? t.postedOn : ''));
@@ -245,6 +251,7 @@ export async function updatePerson(db: Firestore, before: Person, f: PersonField
     const snap = await getDocs(query(collectionGroup(db, group), where(who, '==', before.id)));
     snap.forEach((d) => work.push([d.ref, { [field]: f.managerId }]));
   }
+  for (const c of ['checks', 'leave', 'asks', 'results', 'reviews']) (await getDocs(query(collection(db, c), where('personId', '==', before.id)))).forEach((d) => work.push([d.ref, { managerId: f.managerId}]));
   await inParts(db, work);
 }
 type Change = [DocumentReference, Record<string, unknown>];
@@ -256,3 +263,34 @@ async function inParts(db: Firestore, work: Change[]) {
     await b.commit();
   }
 }
+
+// ---------- reward points ----------
+const rulesRef = (db: Firestore) => doc(db, 'rewards', 'rules');
+export const saveRules = (db: Firestore, me: Person, r: RewardRules) => setDoc(rulesRef(db), { ...r, updatedByName: me.name, updatedAt: now() });
+/** "My tasks are up to date", once a day. `notes` says what is holding up late work. */
+export const checkIn = (db: Firestore, me: Person, day: string, n: number, notes: string[]) =>
+  setDoc(doc(db, 'checks', `${me.id}_${day.slice(0, 7)}`), { personId: me.id, managerId: me.managerId, month: day.slice(0, 7), days: { [day]: { at: now(), n, notes } } }, { merge: true });
+export const addLeave = (db: Firestore, me: Person, to: Person, from: string, until: string) => setDoc(doc(collection(db, 'leave')), { personId: to.id, managerId: to.managerId, from, to: until, byId: me.id, byName: me.name, createdAt: now() });
+export const removeLeave = (db: Firestore, l: Leave) => deleteDoc(doc(db, 'leave', l.id));
+const ask = (me: Person, a: Partial<Ask>) => ({ personId: me.id, personName: me.name, managerId: me.managerId, projectId: null, projectName: '', taskId: '', taskKey: '', title: '', due: '', want: '', status: 'open', answer: '', answeredBy: '', createdAt: now(), answeredAt: null, ...a });
+/** Asks the brand's managers, or the person's own manager, for a later date. */
+export const askTime = (db: Firestore, me: Person, p: Project | undefined, t: Task, want: string, why: string) => setDoc(doc(collection(db, 'asks')), ask(me, { type: 'time', to: p ? p.ownerIds.filter((i) => i !== me.id) : me.managerId ? [me.managerId] : [], projectId: t.projectId, projectName: t.projectName, taskId: t.id, taskKey: (t.projectId ?? '') + t.id, title: t.title, due: t.dueDate, want, why }));
+export const dropAsk = (db: Firestore, a: Ask) => updateDoc(doc(db, 'asks', a.id), { status: 'gone' });
+/** Answers in one save: a yes also moves the due date. `t` is the task as it is now. */
+export async function answerAsk(db: Firestore, me: Person, a: Ask, yes: boolean, words: string, t: Task | null) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'asks', a.id), { status: yes ? 'yes' : 'no', answer: words, answeredBy: me.name, answeredAt: now() });
+  if (yes && t) {
+    b.update(taskRef(db, t), { dueDate: a.want, agreedDue: a.want });
+    if (t.projectId) b.update(projectRef(db, t.projectId), index(t.id, t.status, a.want, t.assigneeId, t.kind, t.postedOn));
+    log(b, db, me, place(t), `agreed to move the due date of "${t.title}" from ${t.dueDate} to ${a.want}`);
+  }
+  await b.commit();
+}
+/** Saves a month as worked out on a Monday: each person's own result first, then what everyone may see. */
+export async function publish(db: Firestore, month: string, board: Omit<Board, 'id' | 'updatedAt'>, rows: { person: Person; r: Result }[]) {
+  for (let i = 0; i < rows.length; i += 15) { const b = writeBatch(db); rows.slice(i, i + 15).forEach(({ person: p, r }) => b.set(doc(db, 'results', `${month}_${p.id}`), { ...r, month, personId: p.id, managerId: p.managerId })); await b.commit(); }
+  await setDoc(doc(db, 'boards', month), { ...board, updatedAt: now() });
+}
+export const rate = (db: Firestore, me: Person, quarter: string, to: Person, by: 'manager' | 'management', r: Omit<Rating, 'byName'>) =>
+  setDoc(doc(db, 'reviews', `${quarter}_${to.id}`), { quarter, personId: to.id, managerId: to.managerId, [by]: { ...r, byName: me.name } }, { merge: true });

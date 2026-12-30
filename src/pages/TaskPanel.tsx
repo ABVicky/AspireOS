@@ -11,6 +11,7 @@ import { useAct, useLive, useSession } from '../state';
 import type { Step, Task, TaskComment } from '../types';
 import { Avatar, Btn, Dialog, Due, Empty, fill, Loading, Problem } from '../ui';
 import { PostBox, ReviewBox, Words } from './Review';
+import { MoreTime } from './RewardBits';
 import { PriorityTag, StatusPicker, StatusTag, TaskDialog, WorkTag } from './Tasks';
 
 const ABOUT = { review: 'Sent for review', changes: 'Asked for changes', done: 'Approved' } as const;
@@ -39,7 +40,7 @@ function Details({ at, onClose }: { at: string; onClose: () => void }) {
       <div><dt><FolderKanban size={17} aria-hidden="true" />Brand</dt><dd>{p ? <Link to={`/projects/${p.id}`}>{brandOf(t)}</Link> : brandOf(t)}</dd></div>
       {(t.kind || t.platform) && <div><dt><Megaphone size={17} aria-hidden="true" />Work</dt><dd><WorkTag t={t} full /></dd></div>}
       <div><dt><UserRound size={17} aria-hidden="true" />Assigned to</dt><dd className="who"><Avatar id={t.assigneeId} name={who?.name ?? t.assigneeName} dept={who?.departmentId} size="s" />{t.assigneeId === me.id ? 'You' : who?.name ?? t.assigneeName}</dd></div>
-      <div><dt><CalendarDays size={17} aria-hidden="true" />Due date</dt><dd>{dayText(t.dueDate)} <Due date={t.dueDate} done={t.status === 'done'} short /></dd></div>
+      <div><dt><CalendarDays size={17} aria-hidden="true" />Due date</dt><dd>{dayText(t.dueDate)} <Due date={t.dueDate} done={t.status === 'done'} short /> <MoreTime t={t} /></dd></div>
       <div><dt><Flag size={17} aria-hidden="true" />Priority</dt><dd><PriorityTag p={t.priority} /></dd></div>
       <div><dt><Link2 size={17} aria-hidden="true" />Given by</dt><dd>{t.createdBy === me.id ? 'You' : find(t.createdBy)?.name ?? t.createdByName}, {ago(t.createdAt)}</dd></div>
     </dl>

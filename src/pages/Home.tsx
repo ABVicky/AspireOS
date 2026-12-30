@@ -14,6 +14,7 @@ import { Welcome } from './Guide';
 import { MonthBoard, Outputs } from './Month';
 import { AnsweredRows, RequestCard } from './Requests';
 import { ReviewPanel } from './Review';
+import { AskPanel, DailyCheck } from './RewardBits';
 import { TaskDialog, TaskRow } from './Tasks';
 
 const ahead = (n: number) => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() + n); return iso(d); };
@@ -52,6 +53,7 @@ export function Home() {
         {incoming.length > 0 && <ul className="requests">{incoming.map((r) => <RequestCard key={r.projectId} r={r} />)}</ul>}
         {wait.length > 0 && <ul className="rows">{wait.map(([p, why, act, to]) => <li key={p.id} className="flat"><BrandMark id={p.id} name={p.name} /><span className="lead"><b>{p.name}</b><span className="soft">{why}</span></span><Link className="btn main small" to={`/projects/${p.id}${to}`}>{act}</Link></li>)}</ul>}
       </Panel>}
+      <DailyCheck /><AskPanel />
       <ReviewPanel list={own} />
       {answered.length > 0 && <Panel title="Answers to your requests"><AnsweredRows list={answered} /></Panel>}
       {(boss || own.length > 0) && <MonthBoard list={boss ? P : P.filter((p) => p.ownerIds.includes(me.id))} title={boss ? 'All brands' : 'Your brands'} />}

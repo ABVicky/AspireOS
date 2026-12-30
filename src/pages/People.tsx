@@ -7,6 +7,7 @@ import { db } from '../firebase';
 import { ago, kindText, roleText, taskKey, managersFirst } from '../lib';
 import { Slide } from '../motion';
 import { HALF_YEAR, useProjects, useTasksOf } from '../queries';
+import { WinnerBadge } from './RewardBits';
 import { useAct, useLive, useSession } from '../state';
 import type { JoinRequest, Person, PersonFields, Role, Update } from '../types';
 import { Avatar, Btn, Dialog, Empty, Field, FormEnd, Loading, MustNote, PageTitle, Panel, Problem } from '../ui';
@@ -20,7 +21,7 @@ export function PeoplePage() {
   const match = (p: Person) => (!d || p.departmentId === d) && (!s || `${p.name} ${p.jobTitle} ${deptName(p.departmentId)}`.toLowerCase().includes(s)); const on = people.filter((p) => p.active && match(p)); const off = boss ? people.filter((p) => !p.active && match(p)) : [];
   const groups = [{ id: null as string | null, name: 'Management' }, ...departments].map((g) => ({ ...g, list: managersFirst(on.filter((p) => p.departmentId === g.id)) })).filter((g) => g.list.length);
   const sees = (p: Person) => boss || p.managerId === me.id || p.id === me.id;
-  const row = (p: Person) => { const c = <><Avatar id={p.id} name={p.name} dept={p.departmentId} /><span className="lead"><span><b>{p.name}</b>{p.role === 'manager' && <span className="tag">Manager</span>}</span><span className="soft">{p.jobTitle || roleText[p.role]}</span></span><span className="soft">{p.managerId ? `Reports to ${find(p.managerId)?.name ?? 'nobody'}` : ''}</span><span className="soft mail">{p.email}</span></>; return <li key={p.id} className={sees(p) ? '' : 'flat'}>{sees(p) ? <Link to={`/people/${p.id}`}>{c}</Link> : c}</li>; };
+  const row = (p: Person) => { const c = <><Avatar id={p.id} name={p.name} dept={p.departmentId} /><span className="lead"><span><b>{p.name}</b>{p.role === 'manager' && <span className="tag">Manager</span>}</span><span className="soft">{p.jobTitle || roleText[p.role]}</span><WinnerBadge id={p.id} /></span><span className="soft">{p.managerId ? `Reports to ${find(p.managerId)?.name ?? 'nobody'}` : ''}</span><span className="soft mail">{p.email}</span></>; return <li key={p.id} className={sees(p) ? '' : 'flat'}>{sees(p) ? <Link to={`/people/${p.id}`}>{c}</Link> : c}</li>; };
   return <><header className="page"><PageTitle>People</PageTitle>{boss && <Btn look="main" onClick={() => setAdd(true)}><Plus size={18} aria-hidden="true" />Add a person</Btn>}</header>
     <div className="filters"><select aria-label="Department" value={d} onChange={(e) => setSp(e.target.value ? { department: e.target.value } : {}, { replace: true })}><option value="">All departments</option>{departments.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select><input type="search" aria-label="Search people" placeholder="Filter this list" value={q} onChange={(e) => setQ(e.target.value)} /></div>
     {invites.data.length > 0 && <Panel title="Added, not signed up yet"><ul className="rows">{invites.data.map((i) => <li key={i.id} className="flat"><span className="lead"><b>{i.name}</b><span className="soft">{i.email}, {deptName(i.departmentId)}</span></span><Btn small disabled={busy} onClick={() => act(() => cancelInvite(db, i.id), `${i.name} can no longer sign up`)}>Cancel invite</Btn></li>)}</ul></Panel>}
@@ -55,7 +56,7 @@ export function PersonPage() {
 }
 function PersonHead({ p, children }: { p: Person; children?: ReactNode }) {
   const { deptName, find } = useSession();
-  return <header className="page person"><Avatar id={p.id} name={p.name} dept={p.departmentId} size="l" /><div><PageTitle>{p.name}</PageTitle><p className="soft">{p.jobTitle || roleText[p.role]}{p.departmentId && `, ${deptName(p.departmentId)}`}{p.managerId && `. Reports to ${find(p.managerId)?.name}`}{!p.active && '. Switched off'}</p></div>{children && <div className="btns">{children}</div>}</header>;
+  return <header className="page person"><Avatar id={p.id} name={p.name} dept={p.departmentId} size="l" /><div><PageTitle>{p.name}</PageTitle><p className="soft">{p.jobTitle || roleText[p.role]}{p.departmentId && `, ${deptName(p.departmentId)}`}{p.managerId && `. Reports to ${find(p.managerId)?.name}`}{!p.active && '. Switched off'}</p><WinnerBadge id={p.id} /></div>{children && <div className="btns">{children}</div>}</header>;
 }
 function PersonView({ p }: { p: Person }) {
   const { me } = useSession(); const [sp, setSp] = useSearchParams(); const work = sp.get('view') === 'work', self = p.id === me.id; const show = (w: boolean) => { const n = new URLSearchParams(sp); if (w) n.set('view', 'work'); else n.delete('view'); setSp(n, { replace: true }); };

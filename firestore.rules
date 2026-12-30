@@ -318,16 +318,35 @@ service cloud.firestore {
       allow update: if isActive() && (
         movesManager(['assigneeManagerId', 'projectName'])
         || (project(pid).stage == 'active' && onProject(pid) && (countsComment()
-          || (validTask(pid, tid, request.resource.data) && changed().hasOnly(['postedOn', 'liveLink']) && isTeam(project(pid)))
+          || (changed().hasOnly(['postedOn', 'liveLink']) && isTeam(project(pid)) && validTask(pid, tid, request.resource.data))
           || (validTask(pid, tid, request.resource.data) && doneTimeOk() && sentTimeOk() && talkCounts() && reviewOk(pid)
+            && pointsOk(resource.data.assigneeId != uid() && (me().role == 'management' || isOwner(project(pid))))
             && (!reassigned() || assigneeOk(pid, request.resource.data))
             && ((managesTask(pid) && changed().hasOnly(managerFields())) || (resource.data.assigneeId == uid() && changed().hasOnly(doerFields()))))))
       );
       allow delete: if isActive() && project(pid).stage == 'active' && managesTask(pid)
         && !(tid in getAfter(projectPath(pid)).data.tasks);
     }
-    function managerFields() { return ['title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId', 'dueDate', 'status', 'completedAt', 'priority', 'steps', 'kind', 'platform', 'sentAt', 'comments', 'postedOn', 'liveLink']; }
-    function doerFields() { return ['status', 'completedAt', 'steps', 'sentAt', 'comments', 'postedOn', 'liveLink']; }
+    function managerFields() { return ['title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId', 'dueDate', 'status', 'completedAt', 'priority', 'steps', 'kind', 'platform', 'sentAt', 'comments', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns']; }
+    function doerFields() { return ['status', 'completedAt', 'steps', 'sentAt', 'comments', 'postedOn', 'liveLink', 'firstSent']; }
+    // Reward points are worked out from these, so nobody can change them in their own favour. `judge` is a manager of the work who did not do it.
+    // Only what changed is looked at, to stay within the limit on how much one save may check.
+    function pointsOk(judge) {
+      let c = changed();
+      let n = request.resource.data;
+      let o = resource.data;
+      return !c.hasAny(['agreedDue', 'dueDate', 'returns', 'firstSent', 'givenAt', 'size', 'assigneeId'])
+        || ((!c.hasAny(['agreedDue', 'dueDate']) || n.get('agreedDue', n.dueDate) == o.get('agreedDue', o.dueDate) || (judge && n.get('agreedDue', n.dueDate) == n.dueDate))
+          && (!c.hasAny(['size']) || judge)
+          && (!c.hasAny(['returns', 'firstSent', 'givenAt']) || countsOk(c.hasAny(['assigneeId']), n, o)));
+    }
+    // Someone new starts afresh. Otherwise the first time it was sent stays, and it can only have come back once more.
+    function countsOk(moved, n, o) {
+      return moved ? n.get('returns', 0) == 0 && n.get('firstSent', null) == null && n.givenAt == request.time
+        : n.get('givenAt', null) == o.get('givenAt', null)
+          && (n.get('returns', 0) == o.get('returns', 0) || (n.returns == o.get('returns', 0) + 1 && n.status == 'changes' && o.status != 'changes'))
+          && (n.get('firstSent', null) == o.get('firstSent', null) || (o.get('firstSent', null) == null && n.status == 'review' && n.firstSent == request.time));
+    }
     // Creative work for a brand is approved by the brand's manager or management. The same list as CHECKED in src/work.ts.
     function checked(kind) {
       return kind in ['reel', 'post', 'carousel', 'story', 'video', 'captions', 'calendar', 'campaign', 'creative', 'landing', 'webpage', 'blog', 'edit', 'design', 'report'] || ownKind(kind);
@@ -352,14 +371,16 @@ service cloud.firestore {
     function reassigned() { return changed().hasAny(['assigneeId', 'assigneeName', 'assigneeManagerId']); }
     function countsComment() { return changed().hasOnly(['comments']) && request.resource.data.comments == resource.data.comments + 1; }
     function newTask(t) {
-      return t.createdBy == uid() && t.createdByName == me().name && t.status == 'todo'
+      return t.get('agreedDue', t.dueDate) == t.dueDate && t.get('givenAt', request.time) == request.time && t.get('firstSent', null) == null && t.get('returns', 0) == 0
+        && (t.get('size', 'medium') == 'medium' || t.assigneeId != uid() || me().role == 'management')
+        && t.createdBy == uid() && t.createdByName == me().name && t.status == 'todo'
         && t.createdAt == request.time && t.completedAt == null && t.comments == 0
         && t.sentAt == null && t.postedOn == '' && t.liveLink == '';
     }
     function taskShape(t) {
       return t.keys().hasOnly(['projectId', 'projectName', 'title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerId',
-             'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink'])
-        && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
+             'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns'])
+        && t.get('size', 'medium') in ['small', 'medium', 'large'] && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
         && (t.kind in workKinds() || ownKind(t.kind)) && (t.platform == '' || t.platform in platforms())
         && text(t.title, 2, 160) && text(t.details, 0, 3000) && day(t.dueDate)
         && t.status in ['todo', 'doing', 'changes', 'review', 'done'] && t.priority in ['urgent', 'high', 'normal', 'low']
@@ -390,6 +411,7 @@ service cloud.firestore {
         movesManager(['assigneeManagerId'])
         || (followsTask(resource.data) && countsComment())
         || (agencyTask(request.resource.data) && doneTimeOk() && sentTimeOk() && talkCounts() && (!reassigned() || mayGive(request.resource.data))
+            && pointsOk(resource.data.assigneeId != uid() && (me().role == 'management' || resource.data.assigneeManagerId == uid()))
             && ((managesAgencyTask() && changed().hasOnly(managerFields())) || (resource.data.assigneeId == uid() && changed().hasOnly(doerFields()))))
       );
       allow delete: if isActive() && managesAgencyTask();
@@ -498,6 +520,108 @@ service cloud.firestore {
             // Someone declining is not on the project, but the answer itself is logged.
             || getAfter(/databases/$(db)/documents/projects/$(pid)/requests/$(uid())).data.respondedAt == request.time);
     }
+
+    // ---------- reward points ----------
+    // The sums live in src/score.ts. Management sets the rules, and may name people, such as HR, who look after rewards.
+    function rewardRules() { return get(/databases/$(db)/documents/rewards/rules).data; }
+    function looksAfterRewards() { return me().role == 'management' || (exists(/databases/$(db)/documents/rewards/rules) && uid() in rewardRules().team); }
+    // A person's own numbers are seen by them, their manager, management and whoever looks after rewards.
+    function maySee(d) { return d.personId == uid() || d.managerId == uid() || looksAfterRewards(); }
+    function leads(id) { return id != uid() && (me().role == 'management' || userDoc(id).managerId == uid()); }
+    // A month can be worked out again until it is final.
+    function open(month) { return !exists(/databases/$(db)/documents/boards/$(month)) || get(/databases/$(db)/documents/boards/$(month)).data.get('final', false) == false; }
+    function whole(v, min, max) { return v is int && v >= min && v <= max; }
+    // The agency works on Indian time.
+    function indiaToday() {
+      let t = request.time + duration.value(330, 'm');
+      return string(t.year()) + (t.month() < 10 ? '-0' : '-') + string(t.month()) + (t.day() < 10 ? '-0' : '-') + string(t.day());
+    }
+    match /rewards/{id} {
+      allow read: if isActive();
+      allow create, update: if id == 'rules' && isManagement() && rewardShape(request.resource.data)
+        // The first day of daily updates is set once, so nobody is marked down for days before it.
+        && (resource == null ? request.resource.data.checksFrom == indiaToday() && request.resource.data.deductFrom == '' : request.resource.data.checksFrom == resource.data.checksFrom && request.resource.data.start == resource.data.start)
+        && request.resource.data.updatedByName == me().name && request.resource.data.updatedAt == request.time;
+    }
+    function rewardShape(d) {
+      let p = d.points;
+      let w = d.weights;
+      let r = d.review;
+      return d.keys().hasOnly(['start', 'checksFrom', 'deductFrom', 'points', 'weights', 'review', 'workdays', 'holidays', 'least', 'team', 'updatedByName', 'updatedAt'])
+        && day(d.start) && d.start <= d.checksFrom && (d.deductFrom == '' || (day(d.deductFrom) && d.deductFrom > d.checksFrom))
+        && p.keys().hasOnly(['onTime', 'early', 'first', 'daily', 'week', 'missed', 'noUpdate'])
+        && whole(p.onTime, 0, 100) && whole(p.early, 0, 100) && whole(p.first, 0, 100) && whole(p.daily, 0, 100) && whole(p.week, 0, 100)
+        && whole(p.missed, -100, 0) && whole(p.noUpdate, -100, 0)
+        && whole(w.time, 0, 100) && whole(w.quality, 0, 100) && whole(w.daily, 0, 100) && w.time + w.quality + w.daily == 100
+        && whole(r.score, 0, 100) && whole(r.manager, 0, 100) && whole(r.management, 0, 100) && r.score + r.manager + r.management == 100
+        && d.workdays is list && d.workdays.size() > 0 && d.workdays.hasOnly([0, 1, 2, 3, 4, 5, 6]) && d.holidays is list && d.holidays.size() <= 60 && whole(d.least, 1, 50) && d.team is list && d.team.size() <= 10;
+    }
+    // Daily updates: only your own, only for today, and never changed.
+    match /checks/{id} {
+      allow read: if isActive() && maySee(resource.data);
+      allow create: if isActive() && ownCheck(id, request.resource.data) && request.resource.data.days.keys().hasOnly([indiaToday()]);
+      allow update: if isActive() && (movesManager(['managerId']) || (ownCheck(id, request.resource.data) && resource.data.personId == uid() && changed().hasOnly(['days'])
+        && request.resource.data.days.diff(resource.data.days).affectedKeys().hasOnly([indiaToday()]) && !(indiaToday() in resource.data.days)));
+    }
+    function ownCheck(id, d) {
+      let c = d.days[indiaToday()];
+      return d.keys().hasOnly(['personId', 'managerId', 'month', 'days']) && d.personId == uid() && d.managerId == me().managerId && d.month == indiaToday()[0:7] && id == uid() + '_' + d.month
+        && c.keys().hasOnly(['at', 'n', 'notes']) && c.at == request.time && whole(c.n, 0, 1000) && c.notes is list && c.notes.size() <= 30;
+    }
+    match /leave/{id} {
+      allow read: if isActive() && maySee(resource.data);
+      allow create: if isActive() && (leads(request.resource.data.personId) || (looksAfterRewards() && request.resource.data.personId != uid()))
+        && request.resource.data.keys().hasOnly(['personId', 'managerId', 'from', 'to', 'byId', 'byName', 'createdAt']) && request.resource.data.managerId == userDoc(request.resource.data.personId).managerId
+        && day(request.resource.data.from) && day(request.resource.data.to) && request.resource.data.from <= request.resource.data.to
+        && request.resource.data.byId == uid() && request.resource.data.byName == me().name && request.resource.data.createdAt == request.time;
+      allow update: if isActive() && movesManager(['managerId']);
+      allow delete: if isActive() && resource.data.personId != uid() && (resource.data.managerId == uid() || looksAfterRewards());
+    }
+    // Asking for more time.
+    match /asks/{id} {
+      allow read: if isActive() && (resource.data.personId == uid() || resource.data.managerId == uid() || uid() in resource.data.to || me().role == 'management');
+      allow create: if isActive() && newAsk(request.resource.data);
+      allow update: if isActive() && (movesManager(['managerId'])
+        || (resource.data.status == 'open' && (
+          (resource.data.personId == uid() && changed().hasOnly(['status']) && request.resource.data.status == 'gone')
+          || (resource.data.personId != uid() && (me().role == 'management' || uid() in resource.data.to) && changed().hasOnly(['status', 'answer', 'answeredBy', 'answeredAt'])
+            && request.resource.data.status in ['yes', 'no'] && text(request.resource.data.answer, 0, 500) && request.resource.data.answeredBy == me().name && request.resource.data.answeredAt == request.time))));
+    }
+    function newAsk(d) {
+      return d.keys().hasOnly(['type', 'personId', 'personName', 'managerId', 'to', 'projectId', 'projectName', 'taskId', 'taskKey', 'title', 'due', 'want', 'why', 'status', 'answer', 'answeredBy', 'createdAt', 'answeredAt'])
+        && d.personId == uid() && d.personName == me().name && d.managerId == me().managerId && d.status == 'open' && d.answer == '' && d.answeredBy == '' && d.answeredAt == null && d.createdAt == request.time
+        && text(d.why, 3, 500) && text(d.title, 0, 200) && day(d.due) && !(uid() in d.to)
+        && d.type == 'time' && day(d.want) && d.want > d.due && d.want >= indiaToday() && (d.projectId == null
+            ? get(/databases/$(db)/documents/tasks/$(d.taskId)).data.assigneeId == uid() && d.taskKey == d.taskId && d.to == (me().managerId == null ? [] : [me().managerId])
+            : get(/databases/$(db)/documents/projects/$(d.projectId)/tasks/$(d.taskId)).data.assigneeId == uid() && d.taskKey == d.projectId + d.taskId && project(d.projectId).ownerIds.hasAll(d.to));
+    }
+    // A month's places and champions, for everyone. No points or deductions here. Nobody chooses champions: the app of someone from management
+    // works them out from the tasks, once each Monday. The free plan has no server that could do it.
+    match /boards/{month} {
+      allow read: if isActive();
+      allow create, update: if isManagement() && month.matches('20[0-9]{2}-(0[1-9]|1[0-2])') && newBoard(month, request.resource.data)
+        && (resource == null || (resource.data.get('final', false) == false && resource.data.get('week', '') <= request.resource.data.week));
+    }
+    function newBoard(month, d) {
+      return d.keys().hasOnly(['places', 'top', 'winners', 'week', 'final', 'updatedAt']) && d.updatedAt == request.time && day(d.week) && d.week <= indiaToday() && month <= d.week[0:7]
+        && d.final is bool && (!d.final || month < d.week[0:7]) && d.winners.keys().hasOnly(['performance', 'consistency', 'accountability']);
+    }
+    match /results/{id} {
+      allow read: if isActive() && maySee(resource.data);
+      allow create, update: if isManagement() && id == request.resource.data.month + '_' + request.resource.data.personId
+        && ((resource != null && changed().hasOnly(['managerId'])) || open(request.resource.data.month));
+    }
+    // Quarterly ratings. The person's manager gives one, management the other. The person cannot read them, unless they look after rewards; their own row is then left out on screen.
+    match /reviews/{id} {
+      allow read: if isActive() && (resource.data.managerId == uid() || looksAfterRewards());
+      allow create, update: if isActive() && leads(request.resource.data.personId) && id == request.resource.data.quarter + '_' + request.resource.data.personId
+        && request.resource.data.quarter.matches('20[0-9]{2}-Q[1-4]') && request.resource.data.managerId == userDoc(request.resource.data.personId).managerId
+        && request.resource.data.keys().hasOnly(['quarter', 'personId', 'managerId', 'manager', 'management'])
+        && (resource == null ? request.resource.data.keys() : changed()).hasOnly(['quarter', 'personId', 'managerId', me().role == 'management' ? 'management' : 'manager', me().role == 'management' && userDoc(request.resource.data.personId).managerId == null ? 'manager' : 'quarter'])
+        && rating(request.resource.data.get('manager', null)) && rating(request.resource.data.get('management', null));
+      allow update: if isActive() && movesManager(['managerId']);
+    }
+    function rating(r) { return r == null || (r.keys().hasOnly(['n', 'note', 'byName']) && whole(r.n, 0, 100) && text(r.note, 0, 1000) && text(r.byName, 2, 80)); }
 
     // ---------- "everything about one person" views, across projects ----------
     match /{path=**}/requests/{id} {

@@ -53,6 +53,16 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 - **Emails:** the app sends only account emails. Requests and new brands appear as pop-ups while the app is open.
 - **Name and logo:** the app is Orbit: `BRAND` in `src/lib.ts`, the title in `index.html`, `public/manifest.webmanifest`, `public/orbit.svg` (white letters, so keep it on a dark background) and the `public/orbit-*.png` icons. Client reports and meeting notes carry the company instead: `COMPANY` in `src/lib.ts` and `public/aspire.png`. For account emails, set the public-facing name to Orbit in Firebase console > Project settings.
 
+## Rewards
+Off until someone from management opens Rewards and presses "Set up the pilot". Until then nobody else sees any of it.
+- **Points** are worked out from the tasks and daily updates. Nobody approves, adds, changes or removes them, not even management, and the database refuses points written by hand.
+- **Every Monday** Orbit works out the points, places and champions again, up to the Sunday before. A month is settled on the first Monday after it ends. Work finished later than that counts in the month it was finished.
+- **Who does the counting:** the free plan has no server, so the app of the first person from management who opens Orbit on or after Monday does it, by itself. Until then everyone sees last week's numbers.
+- **Pilot:** deductions are shown but not counted. After one month, management can choose the day they start, under How it works > Change the rules.
+- **Daily update:** one press on Home each working day. Orbit records what the person says; it cannot know whether a task's stage is really right.
+- **More time:** a new due date is agreed by the manager on the task, because it changes the work. While a request is open, the deadline is not held against anyone.
+- The points, the score and the fairness rules are in `src/score.ts`, what each person may load is in `src/rewards.ts`, and who may change what is at the end of `firestore.rules`.
+
 ## Where things are
 
 | File | Holds |

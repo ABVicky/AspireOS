@@ -54,6 +54,8 @@ export function taskRights(p: Project | undefined, me: Person, t: Task) {
   const check = live && (boss || (on && p!.ownerIds.includes(me.id)));
   return { edit, move: edit || (live && on && mine), talk: live && (on || boss), check, post: live && (boss || (on && (mine || p!.members[me.id]?.kind !== 'helper'))) };
 }
+/** Whether this person may agree to a new due date and set the size of the work: a manager of the work, and never the person who did it. The same as `judges` in firestore.rules. */
+export const judges = (p: Project | undefined, me: Person, t: Task) => t.assigneeId !== me.id && (me.role === 'management' || (t.projectId ? !!p?.ownerIds.includes(me.id) : t.assigneeManagerId === me.id));
 /** Creative work for a brand goes to its manager first. `check` says whether this person is the one who approves. */
 export const mustSend = (t: Task, check: boolean) => !!t.projectId && !check && needsCheck(t.kind);
 /** The stages this person can move a task to. */

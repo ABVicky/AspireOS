@@ -6,6 +6,7 @@ import { setPosted } from '../data';
 import { db } from '../firebase';
 import { ago, dayText, inReview, isPost, mustSend, today } from '../lib';
 import { useProjects, useRights } from '../queries';
+import { useRules } from '../rewards';
 import { useAct, useLive, useSession } from '../state';
 import type { Project, Status, Task, TaskComment } from '../types';
 import { Btn, Dialog, Field, FormEnd, Panel } from '../ui';
@@ -13,14 +14,15 @@ import { TaskRow, useMove } from './Tasks';
 
 export const badLink = (s: string) => s.trim() && !/^https:\/\/.+/.test(s.trim()) ? 'Paste a full link that starts with https://' : '';
 /** Sending work for review, or asking for changes. Both leave a comment, so the reason is never lost. */
-export function MoveDialog({ t, to, save, busy, onClose }: { t: Task; to: 'review' | 'changes'; busy: boolean; save: (words: string) => Promise<boolean>; onClose: () => void }) {
-  const { find } = useSession(); const { list } = useProjects(); const [link, setLink] = useState(''); const [words, setWords] = useState(''); const [tried, setTried] = useState(false); const send = to === 'review';
+export function MoveDialog({ t, to, save, busy, onClose }: { t: Task; to: 'review' | 'changes'; busy: boolean; save: (words: string, fair: boolean) => Promise<boolean>; onClose: () => void }) {
+  const { find } = useSession(); const { list } = useProjects(); const [link, setLink] = useState(''); const [words, setWords] = useState(''); const [tried, setTried] = useState(false); const [fair, setFair] = useState(true); const { rules } = useRules(); const send = to === 'review';
   const p = list.find((x) => x.id === t.projectId), who = p ? p.ownerIds.map((i) => p.members[i]?.name).filter(Boolean).join(' or ') : find(t.assigneeManagerId ?? '')?.name;
-  const go = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (send ? badLink(link) : words.trim().length < 2) return; if (await save([words.trim() || (send ? 'Ready for review.' : ''), link.trim()].filter(Boolean).join('\n'))) onClose(); };
+  const go = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (send ? badLink(link) : words.trim().length < 2) return; if (await save([words.trim() || (send ? 'Ready for review.' : ''), link.trim()].filter(Boolean).join('\n'), fair)) onClose(); };
   return createPortal(<Dialog title={send ? 'Send for review' : 'Ask for changes'} onClose={onClose}><form onSubmit={go} noValidate><div className="body">
     <p><b>{t.title}</b><br /><span className="soft">{send ? `${who ?? 'A manager'} will check it, then approve it or ask for changes.` : `It goes back to ${find(t.assigneeId)?.name ?? t.assigneeName} with your note.`}</span></p>
     {send && <Field label="Link to the work" optional hint="A Google Drive or Canva link, for example." error={tried ? badLink(link) : ''}>{(a) => <input {...a} data-autofocus type="url" maxLength={500} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />}</Field>}
-    <Field label={send ? 'Note' : 'What should change?'} optional={send} must={!send} error={!send && tried && words.trim().length < 2 ? 'Say what should change.' : ''}>{(a) => <textarea {...a} data-autofocus={send ? undefined : true} rows={send ? 2 : 4} maxLength={1400} value={words} onChange={(e) => setWords(e.target.value)} />}</Field></div>
+    <Field label={send ? 'Note' : 'What should change?'} optional={send} must={!send} error={!send && tried && words.trim().length < 2 ? 'Say what should change.' : ''}>{(a) => <textarea {...a} data-autofocus={send ? undefined : true} rows={send ? 2 : 4} maxLength={1400} value={words} onChange={(e) => setWords(e.target.value)} />}</Field>
+    {!send && rules && <label className="with-steps"><input type="checkbox" checked={!fair} onChange={() => setFair(!fair)} /><span><b>The brief or the client changed</b><span className="soft">Then this does not lower their reward score.</span></span></label>}</div>
     <FormEnd onClose={onClose} off={busy}>{send ? <><Send size={16} aria-hidden="true" />Send for review</> : 'Ask for changes'}</FormEnd></form></Dialog>, document.body);
 }
 /** Makes web links in a comment clickable. */

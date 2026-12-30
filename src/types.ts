@@ -42,11 +42,17 @@ export interface Task {
   sentAt: Timestamp | null;
   /** The day it went live, or empty, and the link to the live post. */
   postedOn: string; liveLink: string;
+  // For reward points. Older tasks have none of these.
+  size?: Size;
+  /** The due date a manager gave or agreed to. Moving your own date does not change it. */
+  agreedDue?: string;
+  /** When this person got it, when they first sent it, and how often it came back for changes that count. */
+  givenAt?: Timestamp | null; firstSent?: Timestamp | null; returns?: number;
 }
 export interface Update { id: string; projectId: string; projectName: string; authorId: string; authorName: string; text: string; link: string; createdAt: Timestamp | null }
 export interface Activity { id: string; projectId: string | null; projectName: string; actorId: string; actorName: string; text: string; createdAt: Timestamp | null }
 export interface BrandFields { name: string; brief: string; briefLink: string; services: string[]; platforms: string[]; monthly: Record<string, number>; logo: string; links: Record<string, string> }
-export interface TaskFields { title: string; details: string; assigneeId: string; dueDate: string; priority: Priority; kind: string; platform: string }
+export interface TaskFields { title: string; details: string; assigneeId: string; dueDate: string; priority: Priority; kind: string; platform: string; size?: Size }
 /** `about` marks a comment that came with a review step: sent, changes asked for, or approved. */
 export interface TaskComment { id: string; authorId: string; authorName: string; text: string; createdAt: Timestamp | null; about?: 'review' | 'changes' | 'done' }
 /** One next step from a meeting. It becomes a task when it has a person and a date. */
@@ -56,3 +62,36 @@ export interface Meeting extends MeetingFields { id: string; authorId: string; a
 /** What people type into a brand's monthly report. The id is the month. The rest comes from the tasks. */
 export interface ReportFields { summary: string; next: string; results: Record<string, number> }
 export interface Report extends ReportFields { id: string; updatedBy: string; updatedByName: string; updatedAt: Timestamp | null }
+
+// ---------- reward points (see score.ts) ----------
+export type Size = 'small' | 'medium' | 'large';
+export type PointKind = 'onTime' | 'early' | 'first' | 'daily' | 'week' | 'missed' | 'noUpdate';
+export type AwardId = 'performance' | 'consistency' | 'accountability';
+/** The one set of rules, changed only by management. Days before `deductFrom` never lose points; empty means the pilot is still on. */
+export interface RewardRules {
+  start: string; checksFrom: string; deductFrom: string; points: Record<PointKind, number>;
+  weights: { time: number; quality: number; daily: number }; review: { score: number; manager: number; management: number };
+  /** 0 is Sunday. */
+  workdays: number[]; holidays: string[];
+  /** The fewest finished tasks to be a champion. */
+  least: number;
+  /** People outside management who look after rewards, such as HR. */
+  team: string[];
+}
+/** One person's daily updates in one month, by day. */
+export interface Checks { id: string; personId: string; managerId: string | null; month: string; days: Record<string, { at: Timestamp | null; n: number; notes: string[] }> }
+export interface Leave { id: string; personId: string; managerId: string | null; from: string; to: string; byId: string; byName: string; createdAt: Timestamp | null }
+/** Someone asking for more time. */
+export interface Ask {
+  id: string; type: 'time'; personId: string; personName: string; managerId: string | null; to: string[];
+  projectId: string | null; projectName: string; taskId: string; taskKey: string; title: string; due: string; want: string; why: string;
+  status: 'open' | 'yes' | 'no' | 'gone'; answer: string; answeredBy: string; createdAt: Timestamp | null; answeredAt: Timestamp | null;
+}
+export interface RewardEvent { id: string; kind: PointKind; day: string; n: number; title?: string; task?: string; off?: 'pilot' | 'asked' }
+export interface Result { time: number | null; quality: number | null; daily: number | null; score: number | null; points: number; done: number; missed: number; events: RewardEvent[] }
+/** A saved month for one person, written each Monday. */
+export interface SavedResult extends Result { id: string; month: string; personId: string; managerId: string | null }
+/** The part of a month everyone may see. The id is the month, `week` the Monday it was worked out, and `final` means it will not change again. */
+export interface Board { id: string; places: Record<string, { p: number; of: number }>; top: Record<string, { id: string; s: number }[]>; winners: Partial<Record<AwardId, string>>; week: string; final: boolean; updatedAt: Timestamp | null }
+export interface Rating { n: number; note: string; byName: string }
+export interface QuarterReview { id: string; quarter: string; personId: string; managerId: string | null; manager: Rating | null; management: Rating | null }

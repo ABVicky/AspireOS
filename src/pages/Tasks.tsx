@@ -1,13 +1,16 @@
 import { Check, CircleCheckBig, CirclePlay, Eye, Flag, FoldHorizontal, ListChecks, ListTodo, MessageSquare, Pencil, PencilLine, Play, Plus, RotateCcw, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { Timestamp } from 'firebase/firestore';
 import { addTask, deleteTask, editTask, setTaskStatus } from '../data';
 import { db } from '../firebase';
-import { AGENCY, brandOf, canGiveTo, canGo, goodDay, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskRights, today, taskKey } from '../lib';
+import { AGENCY, brandOf, canGiveTo, canGo, goodDay, judges, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskRights, today, taskKey } from '../lib';
 import { calm, Slide, useGlide, usePhone } from '../motion';
 import { useProjects, useRights } from '../queries';
+import { useRules } from '../rewards';
+import { SIZES } from '../score';
 import { useAct, useSession } from '../state';
-import type { Priority, Project, Status, Task } from '../types';
+import type { Priority, Project, Size, Status, Task } from '../types';
 import { Avatar, BrandMark, Btn, Confirm, Dialog, Due, DueChip, Field, MustNote, PlatformMark } from '../ui';
 import { isOwn, needsCheck, outputsIn, PLATFORMS, WORK, workOf } from '../work';
 import { finishWord, MoveDialog } from './Review';
@@ -20,17 +23,17 @@ const said = (t: Task, s: Status) => `${s === 'done' ? t.status === 'review' ? '
 /** Moves tasks along the board. Sending for review and asking for changes first ask for a few words, so put `box` on the page. */
 export function useMove() {
   const { me } = useSession(); const { act, busy } = useAct(); const rights = useRights(); const [ask, setAsk] = useState<{ t: Task; to: 'review' | 'changes' } | null>(null);
-  const put = (t: Task, s: Status, words = '') => {
+  const put = (t: Task, s: Status, words = '', fair = true) => {
     myMoves.set(keyOf(t), s);
     // A review step leaves a comment, and a comment stays. Reopened work may need approval again. So neither offers Undo.
-    const undo = words || t.status === 'done' && mustSend(t, rights(t).check) ? undefined : () => { myMoves.set(keyOf(t), t.status); return setTaskStatus(db, me, { ...t, status: s }, t.status); };
-    return act(() => setTaskStatus(db, me, t, s, words), said(t, s), undo);
+    const undo = words || t.status === 'done' && mustSend(t, rights(t).check) ? undefined : () => { myMoves.set(keyOf(t), t.status); return setTaskStatus(db, me, { ...t, status: s, ...(s === 'review' && !t.firstSent ? { firstSent: Timestamp.now() } : {}) }, t.status); };
+    return act(() => setTaskStatus(db, me, t, s, words, { fair }), said(t, s), undo);
   };
   const move = (t: Task, s: Status) => {
     const to = s === 'done' && mustSend(t, rights(t).check) ? 'review' : s;
     if (to === 'review' || to === 'changes') setAsk({ t, to }); else void put(t, to, to === 'done' && t.status === 'review' ? 'Approved.' : '');
   };
-  return { busy, move, box: ask && <MoveDialog t={ask.t} to={ask.to} busy={busy} onClose={() => setAsk(null)} save={async (words) => (await put(ask.t, ask.to, words)).ok} /> };
+  return { busy, move, box: ask && <MoveDialog t={ask.t} to={ask.to} busy={busy} onClose={() => setAsk(null)} save={async (words, fair) => (await put(ask.t, ask.to, words, fair)).ok} /> };
 }
 /** The circle in front of a task: press to finish it or send it for review, press again to reopen. Half full means in progress. */
 export function TaskCheck({ t, can }: { t: Task; can: boolean }) {
@@ -151,7 +154,7 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
   const [pid, setPid] = useState(fixed?.id ?? ''); const p = pick ? list.find((x) => x.id === pid) ?? null : fixed;
   const brands = list.filter((x) => x.stage === 'active' && (me.role === 'management' || x.memberIds.includes(me.id))); const choice = (x: Project | null) => canGiveTo(x, me, people);
   const start = forId ?? (fixed && !fixed.memberIds.includes(me.id) ? '' : me.id);
-  const [f, set] = useState({ title: task?.title ?? '', details: task?.details ?? '', assigneeId: task?.assigneeId ?? start, dueDate: task?.dueDate ?? '', priority: task?.priority ?? 'normal' as Priority, kind: task?.kind ?? '', platform: task?.platform ?? '' });
+  const [f, set] = useState({ title: task?.title ?? '', details: task?.details ?? '', assigneeId: task?.assigneeId ?? start, dueDate: task?.dueDate ?? '', priority: task?.priority ?? 'normal' as Priority, kind: task?.kind ?? '', platform: task?.platform ?? '', size: task?.size ?? 'medium' as Size }); const { rules } = useRules();
   const [tried, setTried] = useState(false); const [sure, setSure] = useState(false); const staff = choice(p);
   // A brand with chosen platforms offers only those.
   const ownKinds = (x: Project | null) => outputsIn(Object.keys(x?.monthly ?? {})).map((o) => o.id).filter(isOwn);
@@ -159,12 +162,14 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
   const [withSteps, setWithSteps] = useState(true);
   // Someone who cannot approve creative work cannot turn it into another type either.
   const kept = !!task?.projectId && needsCheck(task.kind) && !taskRights(p ?? undefined, me, task).check, kinds = [...ownKinds(p).concat(isOwn(f.kind) ? f.kind : []).filter((x, i, l) => l.indexOf(x) === i).map((x) => workOf(x)!), ...WORK].filter((w) => !kept || needsCheck(w.id)), kindGroups = [...new Set(kinds.map((w) => w.group))], look = !!p && needsCheck(f.kind) && !!f.assigneeId && !p.ownerIds.includes(f.assigneeId) && find(f.assigneeId)?.role !== 'management';
+  // How big the work is counts towards the score, so only a manager of the work sets it.
+  const judge = task ? judges(p ?? undefined, me, task) : me.role === 'management' || !!f.assigneeId && f.assigneeId !== me.id;
   const gone = task && !staff.some((x) => x.id === task.assigneeId); // Still theirs until someone picks a new person.
   const bad = { title: f.title.trim().length < 2 ? 'Say what needs doing.' : '', dueDate: !goodDay(f.dueDate) ? 'Choose a date.' : '', who: !f.assigneeId ? 'Choose a person.' : '' };
   const save = async (e: FormEvent) => {
     e.preventDefault(); setTried(true); if (bad.title || bad.dueDate || bad.who) return;
-    const v = { ...f, title: f.title.trim(), details: f.details.trim() }, who = find(f.assigneeId) ?? { name: task?.assigneeName ?? '', managerId: null };
-    if ((await act<unknown>(() => task ? editTask(db, me, task, v, who) : addTask(db, me, p, v, find(f.assigneeId)!, withSteps ? work?.steps : []), task ? 'Task saved' : f.assigneeId === me.id ? 'Task added' : `Task given to ${who.name}`)).ok) onClose();
+    const v = { ...f, size: judge ? f.size : 'medium' as Size, title: f.title.trim(), details: f.details.trim() }, who = find(f.assigneeId) ?? { name: task?.assigneeName ?? '', managerId: null };
+    if ((await act<unknown>(() => task ? editTask(db, me, task, v, who, judge) : addTask(db, me, p, v, find(f.assigneeId)!, withSteps ? work?.steps : []), task ? 'Task saved' : f.assigneeId === me.id ? 'Task added' : `Task given to ${who.name}`)).ok) onClose();
   };
   if (sure && task) return <Confirm title="Delete this task?" text={<>"{task.title}" will be removed for everyone. This cannot be undone.</>} action="Delete task" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteTask(db, me, task), 'Task deleted')).ok) onClose(); }} />;
   return <Dialog title={task ? 'Edit task' : 'Add a task'} onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote />
@@ -176,6 +181,7 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
     <div className="pair"><Field must label="Who" error={tried ? bad.who : ''} hint={look ? 'The brand\'s manager approves this before it is completed.' : undefined}>{(a) => <select {...a} value={f.assigneeId} onChange={(e) => set({ ...f, assigneeId: e.target.value })}>{!f.assigneeId && <option value="">Choose a person</option>}{gone && <option value={task.assigneeId}>{find(task.assigneeId)?.name ?? task.assigneeName}{find(task.assigneeId)?.active && (!p || p.memberIds.includes(task.assigneeId)) ? '' : ' (no longer available)'}</option>}{staff.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (you)' : ''}</option>)}</select>}</Field>
       <Field must label="Due date" error={tried ? bad.dueDate : ''} hint={f.dueDate && f.dueDate < today() ? 'This date has passed.' : undefined}>{(a) => <input {...a} type="date" max="2099-12-31" value={f.dueDate} onChange={(e) => set({ ...f, dueDate: e.target.value })} />}</Field></div>
     <fieldset className="field prios"><legend>Priority</legend><div>{PRIORITIES.map((x) => <label key={x} className={`p-${x}${f.priority === x ? ' on' : ''}`}><input type="radio" name="priority" checked={f.priority === x} onChange={() => set({ ...f, priority: x })} /><Flag size={16} strokeWidth={2.4} aria-hidden="true" />{priorityText[x]}</label>)}</div></fieldset>
+    {rules && judge && <Field label="Size of the work" hint="Larger work weighs more in the reward score.">{(a) => <select {...a} value={f.size} onChange={(e) => set({ ...f, size: e.target.value as Size })}>{SIZES.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>}</Field>}
     <Field label="Details" optional>{(a) => <textarea {...a} rows={4} maxLength={3000} value={f.details} onChange={(e) => set({ ...f, details: e.target.value })} />}</Field></div>
     <footer>{task && <Btn look="quiet" className="push danger-text" onClick={() => setSure(true)}>Delete</Btn>}<Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{task ? 'Save task' : 'Add task'}</Btn></footer></form></Dialog>;
 }

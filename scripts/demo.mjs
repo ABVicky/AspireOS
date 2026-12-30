@@ -16,5 +16,5 @@ for (let i = 0; ; i++) {
   catch { if (i > 90) { console.error('The local database did not start.'); stop(); process.exit(1); } await new Promise((r) => setTimeout(r, 1000)); }
 }
 if (saved) { if (!existsSync('.demo-save-loaded')) renameSync('.demo-save', '.demo-save-loaded'); else renameSync('.demo-save', `.demo-save-loaded-${Date.now()}`); }
-else { const { seed } = await import('./seed.mjs'); await seed(); }
+else { const { seed } = await import('./seed.mjs'); await seed(); const { seedRewards } = await import('./seed-rewards.mjs'); await seedRewards(); }
 run(['vite', '--mode', 'demo', '--host', '127.0.0.1']);
