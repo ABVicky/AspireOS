@@ -1,11 +1,12 @@
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, Check, CircleAlert, Eye, EyeOff, LockKeyhole, Mail, MailCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleAlert, Download, Eye, EyeOff, LockKeyhole, Mail, MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Logo } from '../App';
 import { auth, configured } from '../firebase';
 import { Flow, flow, sweep } from '../flow';
 import { errorText, hello, lastHere } from '../lib';
 import { calm } from '../motion';
+import { HOW, install, useInstall } from '../pwa';
 import { useAct, useSession } from '../state';
 import { Avatar, Btn, Field, Problem } from '../ui';
 
@@ -46,8 +47,13 @@ export function SignIn() {
         <button type="button" className="icon-btn" aria-pressed={show} aria-label="Show password" title={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button>{mode === 'new' && <i className={left <= 0 ? 'fills full-up' : 'fills'} style={{ scale: `${Math.min(1, password.length / LEAST)} 1` }} aria-hidden="true" />}</span>}</Field>}
       {wrong && <p className="gate-note bad" role="alert"><CircleAlert size={19} aria-hidden="true" />{wrong}</p>}
       <div className="gate-go"><Btn type="submit" look="main" className={ready ? 'ready' : ''} disabled={busy || !configured}>{busy ? <><span className="spin" aria-hidden="true" />{w.wait}</> : <>{w.go}<ArrowRight size={18} aria-hidden="true" /></>}</Btn>{mode === 'in' && <button type="button" className="text-btn" onClick={() => turn('reset')}>Forgot password?</button>}</div>
-    </form><footer>{mode === 'in' ? <>First time here? <button type="button" className="text-btn" onClick={() => turn('new')}>Create your account</button></> : <button type="button" className="text-btn" onClick={() => turn('in')}><ArrowLeft size={17} aria-hidden="true" />Back to sign in</button>}</footer></section>
+    </form><footer>{mode === 'in' ? <>First time here? <button type="button" className="text-btn" onClick={() => turn('new')}>Create your account</button></> : <button type="button" className="text-btn" onClick={() => turn('in')}><ArrowLeft size={17} aria-hidden="true" />Back to sign in</button>}</footer>{mode === 'in' && <GetApp />}</section>
     {import.meta.env.VITE_DEMO === '1' && <DemoPeople />}</main></div>;
+}
+/** Installs Orbit, or says how where only the browser can do it. Gone once it is installed. */
+function GetApp() {
+  const way = useInstall(), [how, setHow] = useState(false); if (way === 'installed') return null;
+  return <div className="get-app"><Btn small aria-expanded={way === 'ask' ? undefined : how} onClick={() => way === 'ask' ? void install() : setHow(!how)}><Download size={17} aria-hidden="true" />Install Orbit</Btn><p className="soft" role="status">{way !== 'ask' && how ? HOW[way] : 'Keep it on your phone or computer, one press away.'}</p></div>;
 }
 type Demo = { password: string; people: (string | null)[][] };
 function DemoPeople() {
@@ -61,6 +67,11 @@ export function Verify() {
   const { user, recheck, leave } = useSession(); const { act, busy, say } = useAct();
   return <div className="full"><div className="card"><Logo /><h1>Check your email</h1><p>We sent a link to <b>{user?.email}</b>. Open it to confirm the address is yours, then come back here.</p>
     <div className="btns"><Btn look="main" disabled={busy} onClick={() => act(async () => { await recheck(); if (!auth.currentUser?.emailVerified) say('Not confirmed yet. Open the link in the email first.', true); })}>I've confirmed it</Btn><Btn disabled={busy} onClick={() => act(() => sendEmailVerification(user!), 'Sent again. Check your spam folder too.')}>Send it again</Btn><Btn look="quiet" onClick={leave}>Sign out</Btn></div></div></div>;
+}
+/** Orbit was opened without internet. It carries on by itself when the connection is back. */
+export function Offline() {
+  const { again } = useSession();
+  return <div className="full"><div className="card"><Logo /><h1>You are offline</h1><p>Orbit needs the internet to show your work. It opens by itself when you are connected again.</p><div className="btns"><Btn look="main" onClick={again}>Try again</Btn></div></div></div>;
 }
 export function NoAccess() {
   const { user, recheck, leave, switchedOff } = useSession(); const { act, busy } = useAct();

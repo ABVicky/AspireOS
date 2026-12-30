@@ -7,11 +7,11 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { PORTS, startTestDb } from './test-db.mjs';
 import { basename, extname, join, normalize } from 'node:path';
-const GROUPS = [['workflow', 'settings', 'rewards'], ['review-flow', 'dashboard', 'phone'], ['tasks', 'home', 'people'], ['work', 'motion']];
+const GROUPS = [['workflow', 'settings', 'rewards'], ['review-flow', 'dashboard', 'phone'], ['tasks', 'home', 'people'], ['work', 'motion', 'pwa']];
 const only = process.argv.slice(2), extra = only.filter((x) => x.endsWith('.mjs')), names = only.filter((x) => !x.endsWith('.mjs'));
 const groups = GROUPS.map((g) => g.filter((n) => !only.length || names.includes(n)).map((n) => `tests/${n}.e2e.mjs`)); extra.forEach((x, i) => groups[i % groups.length].push(x));
 const run = (cmd, args, env) => new Promise((ok) => { let out = ''; const k = spawn(cmd, args, { env: { ...process.env, ...PORTS, ...env } }); k.stdout.on('data', (d) => { out += d; }); k.stderr.on('data', (d) => { out += d; }); k.on('exit', (code) => ok({ code, out })); });
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 /** Serves a built copy. Any address that is not a file opens the app. */
 const serve = (dir, port) => new Promise((ok, no) => { const s = createServer((q, r) => { let f = join(dir, normalize(new URL(q.url, 'http://x').pathname)); if (!existsSync(f) || !extname(f)) f = join(dir, 'index.html'); r.setHeader('Content-Type', TYPES[extname(f)] ?? 'application/octet-stream'); r.end(readFileSync(f)); }); s.on('error', no); s.listen(port, '127.0.0.1', () => ok(s)); });
 let bad = 0; const home = mkdtempSync(join(tmpdir(), 'aspire-screens-')); const name = (i) => `demo-screens-${i + 1}`;
@@ -25,7 +25,7 @@ await Promise.all(groups.map(async (files, i) => {
     web = await serve(join(home, SEED_PROJECT), port);
     for (const f of files) {
       const s = await run('node', ['scripts/seed.mjs'], { SEED_PROJECT }); if (s.code) throw new Error(s.out);
-      const t0 = Date.now(), r = await run('node', [f], { APP }), ok = (r.out.match(/^ok /gm) ?? []).length; if (r.code) bad++;
+      const t0 = Date.now(), r = await run('node', [f], { APP, SITE: join(home, SEED_PROJECT) }), ok = (r.out.match(/^ok /gm) ?? []).length; if (r.code) bad++;
       console.log(`${r.code ? 'FAILED' : 'passed'}  ${basename(f)}  ${ok} checks, ${Math.round((Date.now() - t0) / 1000)}s`); const rest = r.out.split('\n').filter((l) => l && !l.startsWith('ok ')).join('\n'); if (rest) console.log(rest.slice(0, 900));
     }
   } catch (e) { bad++; console.log('FAILED', e.message); } finally { web?.close(); web?.closeAllConnections(); }

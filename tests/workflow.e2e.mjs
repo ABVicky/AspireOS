@@ -6,7 +6,7 @@ const browser = await chromium.launch({ channel: 'chrome' });
 const errors = [];
 async function as(id, size = { width: 1360, height: 900 }) {
   const ctx = await browser.newContext({ viewport: size, reducedMotion: 'reduce' }); const page = await ctx.newPage(); page.setDefaultTimeout(9000);
-  page.on('console', (m) => m.type() === 'error' && errors.push(`${id}: ${m.text()}`)); page.on('pageerror', (e) => errors.push(`${id}: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errors.push(`${id}: ${m.text()} ${m.location().url.slice(0, 300)}`)); page.on('pageerror', (e) => errors.push(`${id}: ${e.message}`));
   await page.goto(URL_); await page.getByRole('button', { name: new RegExp(id, 'i') }).click(); await page.locator('.shell').waitFor();
   return page;
 }

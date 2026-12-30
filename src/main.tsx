@@ -4,5 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
+import { startPwa } from './pwa';
 import { NotesProvider, SessionProvider } from './state';
+startPwa();
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><NotesProvider><SessionProvider><App /></SessionProvider></NotesProvider></BrowserRouter></StrictMode>);

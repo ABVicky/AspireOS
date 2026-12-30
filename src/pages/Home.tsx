@@ -5,6 +5,7 @@ import { addTask } from '../data';
 import { db } from '../firebase';
 import { ago, AGENCY, canOwn, dayText, daysUntil, hello, inReview, iso, isPost, monthName, PRIORITIES, sumMade, taskRights, thisMonth, today, toFinish, toPlan, type Made, taskKey } from '../lib';
 import { calm, Glide, Slide, Curves, useIntro } from '../motion';
+import { newYear, NewYearNote, NewYearSky } from '../newyear'; // New Year
 import { useActivity, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
 import { useAct, useSession } from '../state';
 import type { Person, Project, Task } from '../types';
@@ -41,8 +42,9 @@ export function Home() {
   const n = incoming.length + wait.length;
   const todo = mine.data.filter(toFinish), check = own.reduce((s, p) => s + inReview(p).length, 0), post = live.flatMap((p) => Object.values(p.tasks)).filter((t) => t.d === today() && isPost(t.k) && !t.p).length, late = todo.filter((t) => t.dueDate < today()).length, due = todo.filter((t) => t.dueDate === today()).length;
   const say: [string, string][] = []; if (n) say.push([`${n} ${n === 1 ? 'thing' : 'things'} waiting on you`, '#waiting']); if (check) say.push([`${check} ${check === 1 ? 'piece' : 'pieces'} of work to review`, '#review']); if (late) say.push([`${late} late ${late === 1 ? 'task' : 'tasks'}`, `/tasks?who=${me.id}&show=late`]); if (due) say.push([`${due} ${due === 1 ? 'task' : 'tasks'} due today`, `/tasks?who=${me.id}&show=today`]); if (post) say.push([`${post} ${post === 1 ? 'post' : 'posts'} to publish today`, '/posts']);
+  const ny = newYear(); // New Year: this line, and every `ny` in the lines below
   const intro = useIntro(); const day = <DayPanel tasks={tasks} slot={slot} slots={slots} many={boss || manager} projects={P} />;
-  return <><section className={intro ? 'stage intro' : 'stage'} aria-label="Your week"><Curves draw={intro} /><header className="hello"><div><p>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p><PageTitle name={name}>{`${hello()}, ${name}`}</PageTitle>
+  return <><section className={`stage${intro ? ' intro' : ''}${ny ? ' ny' : ''}`} aria-label="Your week">{ny ? <NewYearSky draw={intro} /> : <Curves draw={intro} />}<header className="hello"><div><p>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}{ny && <> <NewYearNote first={intro} name={name} /></>}</p><PageTitle name={name}>{`${ny?.hello || hello()}, ${name}`}</PageTitle>
       <p className="today-line">{loading ? 'Getting your day ready.' : say.length ? <>You have {say.map(([t, to], i) => <span key={t}>{i > 0 && (i === say.length - 1 ? ' and ' : ', ')}<Link to={to}>{t}</Link></span>)}.</> : 'You are all caught up. Nothing is waiting on you.'}</p></div>
       <div className="btns">{boss && <Link to="/projects/new" className="btn main"><Plus size={18} aria-hidden="true" />Add a new brand</Link>}<Btn look={boss ? 'plain' : 'main'} onClick={() => setAdd(true)}><Plus size={18} aria-hidden="true" />Add task</Btn></div></header>
       <Slide className="week" role="group" aria-label={boss ? 'Work due across the agency' : manager ? 'Work due in your team' : 'Your work by day'}>{slots.map((s) => <DayButton key={s} slot={s} on={!loading && s === slot} tasks={loading ? [] : tasks.filter(inSlot(s))} onPick={() => setPicked(s)} />)}</Slide></section>

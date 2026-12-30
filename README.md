@@ -42,6 +42,17 @@ Services, platforms, types of work, what needs approval (`CHECKED`), what counts
 7. Create the `departments` collection with these document IDs: `hr`, `design`, `social`, `web`, `performance`, `seo`. Each needs `name` (string) and `order` (number).
 8. Everyone else is added from the People page.
 
+## Install it like an app
+
+Orbit is one web app that can also be installed on phones and computers (a PWA). There is nothing to upload to an app store.
+- **Android, Windows, Mac or Linux with Chrome or Edge:** press "Install Orbit" on the login screen, or Settings > Orbit app > Install.
+- **iPhone and iPad:** open it in Safari, press Share, then "Add to Home Screen".
+- **Mac with Safari:** File > Add to Dock.
+
+It needs the live `https` address (or this computer). To try it with sample data, keep `npm run demo` running and start `npm run demo:app`, then open http://127.0.0.1:4173.
+- **Offline:** `scripts/sw.js` keeps the app's own files on the device, so it opens without internet and says it is offline. Work data is never saved there. `vite.config.ts` fills in the file list and version at each build.
+- **Updates:** publishing is enough. Opening Orbit loads the newest version, and pages already open show "A new version of Orbit is ready".
+
 ## Things to know
 
 - **Backups:** the free plan has none. Export regularly, or move to the pay-as-you-go plan before the whole agency relies on this.

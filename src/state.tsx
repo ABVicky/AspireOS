@@ -34,8 +34,8 @@ export function useLive<T>(key: string | null, make: () => Query): Live<T> {
   return useSyncExternalStore(join, () => (key === null ? IDLE : lists.get(key)?.state ?? LOADING) as Live<T>);
 }
 
-type Phase = 'loading' | 'signed-out' | 'verify' | 'no-access' | 'ready';
-interface Session { phase: Phase; switchedOff: boolean; user: User | null; me: Person; people: Person[]; departments: Department[]; incoming: JoinRequest[]; answered: JoinRequest[]; given: JoinRequest[]; recheck: () => Promise<void>; leave: () => Promise<void>; deptName: (id: string | null) => string; find: (id: string) => Person | undefined }
+type Phase = 'loading' | 'signed-out' | 'verify' | 'no-access' | 'offline' | 'ready';
+interface Session { phase: Phase; switchedOff: boolean; user: User | null; me: Person; people: Person[]; departments: Department[]; incoming: JoinRequest[]; answered: JoinRequest[]; given: JoinRequest[]; recheck: () => Promise<void>; again: () => void; leave: () => Promise<void>; deptName: (id: string | null) => string; find: (id: string) => Person | undefined }
 const Ctx = createContext<Session>(null!);
 export const useSession = () => useContext(Ctx);
 
@@ -50,6 +50,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let stop = () => {}, gone = false;
     (async () => {
       try {
+        if (!navigator.onLine) { setPhase('offline'); return; }
         // Right after confirming an email, the saved sign-in can still say "not confirmed". Refresh it.
         if (!(await user.getIdTokenResult()).claims.email_verified) await user.getIdToken(true);
         const mine = await getDoc(doc(db, 'users', user.uid));
@@ -63,11 +64,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           const d = { ...s.data(), id: s.id } as Person, p = { ...d, managerIds: managersOf(d) };
           setMe(p); setPhase(p.active ? 'ready' : 'no-access');
         }, () => setPhase('no-access'));
-      } catch (e) { console.error(e); if (!gone) setPhase('no-access'); }
+      } catch (e) {
+        // No answer is not the same as no access.
+        if (['unavailable', 'auth/network-request-failed'].includes((e as { code?: string }).code ?? '')) { if (!gone) setPhase('offline'); return; }
+        console.error(e); if (!gone) setPhase('no-access');
+      }
     })();
     return () => { gone = true; stop(); };
   }, [user, tick]);
 
+  const again = useCallback(() => { setPhase('loading'); setTick((t) => t + 1); }, []);
+  // Wifi can be on without internet, and then the device never says it is back. So this also asks the site itself, every few seconds.
+  useEffect(() => {
+    if (phase !== 'offline') return; const ask = setInterval(() => { if (!document.hidden) fetch('/index.html', { cache: 'no-store' }).then((r) => { if (r.ok) again(); }, () => {}); }, 4000);
+    addEventListener('online', again); return () => { clearInterval(ask); removeEventListener('online', again); };
+  }, [phase, again]);
   const on = phase === 'ready' && me ? me.id : null;
   const people = useLive<Person>(on && `people:${on}`, () => collection(db, 'users'));
   const departments = useLive<Department>(on && `departments:${on}`, () => collection(db, 'departments'));
@@ -88,11 +99,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Brands this person was put on, until they have seen it.
       given: incoming.data.filter((r) => r.status === 'assigned' && !r.seen),
       answered: sent.data.filter((r) => ['accepted', 'declined'].includes(r.status) && !r.seen),
-      recheck, leave: () => signOut(auth),
+      recheck, again, leave: () => signOut(auth),
       deptName: (id) => depts.get(id ?? '') ?? 'Management',
       find: (id) => byId.get(id),
     };
-  }, [phase, user, me, people, departments, incoming, sent, recheck]);
+  }, [phase, user, me, people, departments, incoming, sent, recheck, again]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

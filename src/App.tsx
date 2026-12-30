@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Comp
 import { Link, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { BRAND, inReview, lastHere, roleText, taskRights, toFinish, today } from './lib';
 import { Home } from './pages/Home';
-import { NoAccess, SignIn, Verify } from './pages/SignIn';
+import { NoAccess, Offline, SignIn, Verify } from './pages/SignIn';
+import { useFresh } from './pwa';
 import { SearchDialog } from './pages/Search';
 import { TaskPanel } from './pages/TaskPanel';
 import { RequestPopup, RequestsPage } from './pages/Requests';
@@ -32,6 +33,7 @@ export function App() {
   if (phase === 'loading') return <div className="full"><Loading label="Opening your workspace" /></div>;
   if (phase === 'signed-out') return <SignIn />;
   if (phase === 'verify') return <Verify />;
+  if (phase === 'offline') return <Offline />;
   if (phase === 'no-access') return <NoAccess />;
   return <Shell />;
 }
@@ -44,7 +46,7 @@ function Shell() {
   const spots = useRef(new Map<string, number>());
   useLayoutEffect(() => { history.scrollRestoration = 'manual'; const f = () => spots.current.set(key, scrollY); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f); }, [key]);
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); setSearch(true); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
-  const [online, setOnline] = useState(navigator.onLine);
+  const fresh = useFresh(); const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
   const brands = useLoadProjects(), { list } = brands; const mineBrands = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 7);
   const mine = useTasksOf(me.id); const due = mine.data.filter((t) => toFinish(t) && t.dueDate <= today()).length; useNewTasks(mine, list); useReviews(list); const waiting = list.reduce((n, p) => n + (p.ownerIds.includes(me.id) ? inReview(p).length : 0), 0);
@@ -79,6 +81,7 @@ function Shell() {
       <NavLink to="/settings" className="gear" aria-label="Settings" title="Settings"><Settings size={20} aria-hidden="true" /><span>Settings</span></NavLink>
     </aside>
     <main id="main" tabIndex={-1}>
+      {fresh && online && <p className="offline fresh no-print" role="status"><span>A new version of Orbit is ready.</span><button type="button" onClick={() => location.reload()}>Refresh now</button></p>}
       {!online && <p className="offline" role="alert">You are offline. You can look around, but changes will not save until you reconnect.</p>}
       <div className="route" ref={route}><Suspense fallback={<Skeleton />}><Routes>
         <Route path="/" element={<Home />} /><Route path="/projects" element={<ProjectsPage />} /><Route path="/projects/new" element={<BrandPage />} />

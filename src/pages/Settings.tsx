@@ -1,10 +1,11 @@
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { CircleHelp, ImageUp, LogOut, Mail } from 'lucide-react';
+import { CircleHelp, Download, ImageUp, LogOut, Mail } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { setPhoto } from '../data';
 import { auth, db } from '../firebase';
 import { names, roleText } from '../lib';
+import { HOW, install, useInstall } from '../pwa';
 import { shrinkPhoto } from '../picture';
 import { useAct, useSession } from '../state';
 import { Avatar, Btn, PageTitle } from '../ui';
@@ -13,6 +14,7 @@ import { GuideDialog } from './Guide';
 const Row = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => <li><span className="lead"><b>{title}</b><span className="soft">{text}</span></span>{children}</li>;
 
 export function SettingsPage() {
+  const app = useInstall();
   const { me, deptName, find, leave } = useSession(); const { act, busy, say } = useAct(); const go = useNavigate(); const pick = useRef<HTMLInputElement>(null); const [guide, setGuide] = useState(false);
   const boss = names(me.managerIds.map((i) => find(i)?.name ?? 'Unknown'));
   const choose = async (f: File | undefined) => { if (!f) return; let p: string; try { p = await shrinkPhoto(f); } catch (e) { say((e as Error).message, true); return; } await act(() => setPhoto(db, me.id, p), 'Profile picture updated'); };
@@ -26,6 +28,7 @@ export function SettingsPage() {
         {me.role !== 'management' && <p className="hint pad">Ask management to change your name, job or department.</p>}</section>
       <section className="panel" aria-label="Account and help"><header><h2>Account and help</h2></header><ul className="choices">
         <Row title="Password" text="We email you a link to choose a new one."><Btn disabled={busy} onClick={() => act(() => sendPasswordResetEmail(auth, me.email), `Reset link sent to ${me.email}`)}><Mail size={18} aria-hidden="true" />Send reset link</Btn></Row>
+        <Row title="Orbit app" text={HOW[app]}>{app === 'ask' && <Btn onClick={() => void install()}><Download size={18} aria-hidden="true" />Install</Btn>}</Row>
         <Row title="How it works" text="The four steps of your job in this app."><Btn onClick={() => setGuide(true)}><CircleHelp size={18} aria-hidden="true" />Open guide</Btn></Row>
         <Row title="Log out" text="You will need your email and password to come back."><Btn look="danger-line" onClick={async () => { await leave(); go('/', { replace: true }); }}><LogOut size={18} aria-hidden="true" />Log out</Btn></Row></ul></section>
     </div>{guide && <GuideDialog onClose={() => setGuide(false)} />}</>;

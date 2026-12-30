@@ -1,4 +1,23 @@
 {
   "version": "0.0.1",
-  "configurations": [{ "name": "aspire-demo", "runtimeExecutable": "npm", "runtimeArgs": ["run", "demo"], "port": 5173 }]
+  "configurations": [
+    {
+      "name": "aspire-demo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "demo"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "orbit-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "demo:app"
+      ],
+      "port": 4173
+    }
+  ]
 }
