@@ -122,26 +122,36 @@ export async function setCompleted(db: Firestore, me: Person, p: Project, done: 
 const index = (tid: string, s: Status, d: string, a: string, k: string, p = '') => ({ [`tasks.${tid}`]: { s, d, a, k, p }, lastTaskId: tid, updatedAt: now() });
 
 /** Where a task lives: under its brand's project, or in agency work when it has no brand. */
-export const taskRef = (db: Firestore, t: { projectId: string | null; id: string }) => t.projectId ? doc(db, 'projects', t.projectId, 'tasks', t.id) : doc(db, 'tasks', t.id);
+export const taskRef = (db: Firestore, t: { projectId: string | null; id: string; own?: true; assigneeId?: string }) => t.own ? doc(db, 'users', t.assigneeId!, 'own', t.id) : t.projectId ? doc(db, 'projects', t.projectId, 'tasks', t.id) : doc(db, 'tasks', t.id);
 const place = (t: Task) => ({ id: t.projectId, name: t.projectName });
 
-/** `p` is null for agency work. `also` adds to the same save, so both happen or neither does. */
-export async function addTask(db: Firestore, me: Person, p: Project | null, t: TaskFields, assignee: Person, checklist: string[] = [], also?: (b: WriteBatch, id: string) => void) {
-  const ref = doc(p ? collection(db, 'projects', p.id, 'tasks') : collection(db, 'tasks'));
+// A private task's dates are kept a second time without its title, so points can be counted without anyone seeing what it was.
+const datesRef = (db: Firestore, id: string) => doc(db, 'dates', id);
+/** `p` is null for agency work. `also` adds to the same save, so both happen or neither does.
+ * A task for yourself is private. `team` is for work from a brand's plan or meeting, which the team sees whoever does it. */
+export async function addTask(db: Firestore, me: Person, p: Project | null, t: TaskFields, assignee: Person, checklist: (string | Step)[] = [], also?: (b: WriteBatch, id: string) => void, team = false) {
+  const mine = assignee.id === me.id, own = mine && !team, ref = doc(own ? collection(db, 'users', me.id, 'own') : p ? collection(db, 'projects', p.id, 'tasks') : collection(db, 'tasks'));
   const b = writeBatch(db);
   b.set(ref, {
-    ...t, projectId: p?.id ?? null, projectName: p?.name ?? '', steps: checklist.map((x, i) => ({ id: `s${i}`, t: x, d: false })), comments: 0, assigneeName: assignee.name, assigneeManagerIds: assignee.managerIds,
+    ...t, projectId: p?.id ?? null, projectName: p?.name ?? '', steps: checklist.map((x, i) => typeof x === 'string' ? { id: `s${i}`, t: x, d: false } : x), comments: 0, assigneeName: assignee.name, assigneeManagerIds: own ? [] : assignee.managerIds,
     createdBy: me.id, createdByName: me.name, status: 'todo', createdAt: now(), completedAt: null, sentAt: null, postedOn: '', liveLink: '',
-    size: t.size ?? 'medium', agreedDue: t.dueDate, givenAt: now(), firstSent: null, returns: 0,
+    size: own ? 'medium' : t.size ?? 'medium', agreedDue: t.dueDate, givenAt: now(), firstSent: null, returns: 0, ...(mine && team ? { shared: true } : {}),
   });
   also?.(b, ref.id);
+  if (own) { b.set(datesRef(db, ref.id), { personId: me.id, dueDate: t.dueDate, agreedDue: t.dueDate, givenAt: now(), status: 'todo', completedAt: null }); await b.commit(); return ref.id; }
   if (p) b.update(projectRef(db, p.id), index(ref.id, 'todo', t.dueDate, t.assigneeId, t.kind));
   log(b, db, me, p ?? { id: null, name: '' }, assignee.id === me.id ? `added a task: ${t.title}` : `gave ${assignee.name} a task: ${t.title}`);
   await b.commit();
   return ref.id;
 }
+/** Gives a private task to someone else. It becomes a normal task from then on. */
+export const shareTask = (db: Firestore, me: Person, p: Project | null, t: Task, f: TaskFields, to: Person) => addTask(db, me, p, f, to, t.steps, (b) => { b.delete(taskRef(db, t)); b.delete(datesRef(db, t.id)); });
 export async function editTask(db: Firestore, me: Person, t: Task, f: TaskFields, assignee: { name: string; managerIds: string[] }, judge = false) {
   const b = writeBatch(db), on = POSTS.includes(f.kind) ? t.postedOn : ''; // Only posts go live.
+  if (t.own) {
+    const { size: _, assigneeId: __, ...rest } = f, dates = { dueDate: f.dueDate, agreedDue: t.agreedDue ?? t.dueDate };
+    b.update(taskRef(db, t), { ...rest, ...dates }); b.update(datesRef(db, t.id), dates); return b.commit();
+  }
   // A manager's new date is an agreed one. Someone moving their own date keeps the old one for points, and the change is logged.
   const due = judge ? f.dueDate : t.agreedDue ?? t.dueDate, { size, ...rest } = f, moved = f.dueDate !== t.dueDate;
   b.update(taskRef(db, t), { ...rest, ...(size && judge ? { size } : {}), ...(moved ? { agreedDue: due } : {}), postedOn: on,
@@ -155,6 +165,7 @@ const did = (from: Status, to: Status) => to === 'done' ? from === 'review' ? 'a
  * For points: `fair` says changes were asked for because of the work, not because the brief changed. */
 export async function setTaskStatus(db: Firestore, me: Person, t: Task, status: Status, words = '', { fair = true } = {}) {
   const b = writeBatch(db), ref = taskRef(db, t), done = status === 'done';
+  if (t.own) { const x = { status, completedAt: done ? now() : null }; b.update(ref, x); b.update(datesRef(db, t.id), x); return b.commit(); }
   b.update(ref, {
     status, completedAt: done ? now() : null, ...(status === 'review' ? { sentAt: now() } : done ? {} : { sentAt: null }),
     // Work that is open again is no longer live.
@@ -184,9 +195,27 @@ export async function addComment(db: Firestore, me: Person, t: Task, text: strin
 export async function deleteTask(db: Firestore, me: Person, t: Task) {
   const b = writeBatch(db);
   b.delete(taskRef(db, t));
+  if (t.own) { b.delete(datesRef(db, t.id)); return b.commit(); }
   if (t.projectId) b.update(projectRef(db, t.projectId), { [`tasks.${t.id}`]: deleteField(), lastTaskId: t.id, updatedAt: now() });
   log(b, db, me, place(t), `deleted the task "${t.title}"`);
   await b.commit();
+}
+/** An older task someone made for themselves, before those were private. Work a manager has already seen, or that is part of a brand's plan, stays where it is. */
+export function madeForSelf(t: Task, p: Project | undefined) {
+  return t.createdBy === t.assigneeId && !t.shared && !t.comments && !t.sentAt && !t.firstSent && !t.returns && ['todo', 'doing', 'done'].includes(t.status) && (!t.givenAt || t.givenAt.isEqual(t.createdAt!)) && !t.details.startsWith('From the client meeting of ')
+    && (!t.projectId || !!p && p.stage === 'active' && t.status !== 'done' && !(p.ownerIds.includes(t.createdBy) && t.kind && !t.details));
+}
+/** Moves this person's own older tasks to where only they can see them. */
+export async function hideOwn(db: Firestore, me: Person, projects: Project[]) {
+  const all = (await getDocs(query(collectionGroup(db, 'tasks'), where('createdBy', '==', me.id)))).docs;
+  for (const d of all) {
+    const t = { ...d.data(), id: d.id } as Task; if (!madeForSelf(t, projects.find((p) => p.id === t.projectId))) continue;
+    const b = writeBatch(db), { assigneeManagerId: _, ...x } = d.data();
+    b.set(taskRef(db, { ...t, own: true }), { ...x, assigneeManagerIds: [] }); b.delete(d.ref);
+    b.set(datesRef(db, t.id), { personId: me.id, dueDate: t.dueDate, agreedDue: t.agreedDue ?? t.dueDate, givenAt: t.givenAt ?? t.createdAt, status: t.status, completedAt: t.completedAt });
+    if (t.projectId) b.update(projectRef(db, t.projectId), { [`tasks.${t.id}`]: deleteField(), lastTaskId: t.id, updatedAt: now() });
+    await b.commit();
+  }
 }
 export async function postUpdate(db: Firestore, me: Person, p: Project, text: string, link: string) {
   const b = writeBatch(db);
@@ -211,7 +240,7 @@ export async function stepToTask(db: Firestore, me: Person, p: Project, m: Meeti
   const s = m.steps.find((x) => x.id === stepId)!; let steps = m.steps;
   await addTask(db, me, p, { title: s.t, details: `From the client meeting of ${m.day}.`, assigneeId: to.id, dueDate: due, priority: 'normal', kind: '', platform: '' }, to, [], (b, task) => {
     steps = m.steps.map((x) => x.id === stepId ? { ...x, a: to.id, d: due, task } : x); b.update(meetingRef(db, p.id, m.id), { steps, updatedAt: now() });
-  });
+  }, true);
   return { ...m, steps };
 }
 export async function deleteMeeting(db: Firestore, me: Person, p: Project, m: Meeting) {

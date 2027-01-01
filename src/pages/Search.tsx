@@ -1,7 +1,7 @@
 import { Search as Glass } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { brandOf, taskKey } from '../lib';
+import { brandOf, taskAt, taskKey } from '../lib';
 import { HALF_YEAR, useProjects, useTasksOf } from '../queries';
 import { useSession } from '../state';
 import { Avatar, Dialog, StageTag } from '../ui';
@@ -21,7 +21,7 @@ export function SearchDialog({ pages, onClose }: { pages: { to: string; label: s
     <div className="find"><Glass size={20} aria-hidden="true" /><input type="search" data-autofocus aria-label="Search everything" placeholder="Brand, person or one of your tasks" value={q} onChange={(e) => setQ(e.target.value)} /></div>
     <div className="found">
       {brands.length > 0 && <><h3>Brands</h3><ul>{brands.map((p) => <li key={p.id}><Link to={`/projects/${p.id}`} onClick={onClose}><span className="lead"><b>{p.name}</b><span className="soft">{p.services.join(', ')}</span></span><StageTag p={p} /></Link></li>)}</ul></>}
-      {tasks.length > 0 && <><h3>Your tasks</h3><ul>{tasks.map((t) => <li key={taskKey(t)}><Link to={`/tasks?task=${t.projectId ? `${t.projectId}~` : ''}${t.id}`} onClick={onClose}><span className="lead"><b>{t.title}</b><span className="soft">{brandOf(t)}</span></span><StatusTag s={t.status} /></Link></li>)}</ul></>}
+      {tasks.length > 0 && <><h3>Your tasks</h3><ul>{tasks.map((t) => <li key={taskKey(t)}><Link to={`/tasks?task=${taskAt(t)}`} onClick={onClose}><span className="lead"><b>{t.title}</b><span className="soft">{brandOf(t)}</span></span><StatusTag s={t.status} /></Link></li>)}</ul></>}
       {staff.length > 0 && <><h3>People</h3><ul>{staff.map((p) => <li key={p.id}><Link to={`/people?find=${encodeURIComponent(p.name)}`} onClick={onClose}><Avatar id={p.id} name={p.name} dept={p.departmentId} size="s" /><span className="lead"><b>{p.name}</b><span className="soft">{p.jobTitle}, {deptName(p.departmentId)}</span></span></Link></li>)}</ul></>}
       {goTo.length > 0 && <><h3>Go to</h3><ul className="go-to">{goTo.map(({ to, label, icon: I }) => <li key={to}><Link to={to} onClick={onClose}><I size={18} aria-hidden="true" />{label}</Link></li>)}</ul></>}
       {!goTo.length && !brands.length && !tasks.length && !staff.length && !mine.loading && <p className="soft">Nothing found for "{q.trim()}".</p>}</div></div></Dialog>;

@@ -385,8 +385,8 @@ service cloud.firestore {
     }
     function taskShape(t) {
       return t.keys().hasOnly(['projectId', 'projectName', 'title', 'details', 'assigneeId', 'assigneeName', 'assigneeManagerIds', 'assigneeManagerId',
-             'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns'])
-        && t.get('size', 'medium') in ['small', 'medium', 'large'] && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
+             'createdBy', 'createdByName', 'status', 'dueDate', 'createdAt', 'completedAt', 'priority', 'steps', 'comments', 'kind', 'platform', 'sentAt', 'postedOn', 'liveLink', 'size', 'agreedDue', 'givenAt', 'firstSent', 'returns', 'shared'])
+        && t.get('shared', true) == true && t.get('size', 'medium') in ['small', 'medium', 'large'] && link(t.liveLink) && (t.postedOn == '' || (day(t.postedOn) && t.status == 'done' && t.kind in ['reel', 'post', 'carousel', 'story', 'video', 'blog'])) // Only finished posts go live. The same list as POSTS in src/work.ts.
         && (t.kind in workKinds() || ownKind(t.kind)) && (t.platform == '' || t.platform in platforms())
         && text(t.title, 2, 160) && text(t.details, 0, 3000) && day(t.dueDate)
         && t.status in ['todo', 'doing', 'changes', 'review', 'done'] && t.priority in ['urgent', 'high', 'normal', 'low']
@@ -426,6 +426,42 @@ service cloud.firestore {
     function mayGive(t) { return realPerson(t) && (t.assigneeId == uid() || me().role == 'management' || uid() in t.assigneeManagerIds); }
     function managesAgencyTask() { return resource.data.createdBy == uid() || uid() in resource.data.assigneeManagerIds || me().role == 'management'; }
     function followsTask(t) { return t.assigneeId == uid() || uid() in t.assigneeManagerIds || t.createdBy == uid() || me().role == 'management'; }
+
+    // ---------- private tasks: made by someone for themselves ----------
+    // Only that person can read or change them. Not their manager, and not management.
+    match /users/{id}/own/{tid} {
+      function dates() { return /databases/$(db)/documents/dates/$(tid); }
+      allow read: if isActive() && uid() == id;
+      allow create: if isActive() && uid() == id && ownTask(request.resource.data) && sameDates(getAfter(dates()).data, request.resource.data)
+        && (newTask(request.resource.data) || wasShared(tid, request.resource.data));
+      allow update: if isActive() && uid() == id && ownTask(request.resource.data) && sameDates(getAfter(dates()).data, request.resource.data) && doneTimeOk()
+        && changed().hasOnly(['title', 'details', 'dueDate', 'agreedDue', 'priority', 'kind', 'platform', 'steps', 'status', 'completedAt'])
+        // Moving your own date never changes the one that counts for points.
+        && request.resource.data.get('agreedDue', request.resource.data.dueDate) == resource.data.get('agreedDue', resource.data.dueDate);
+      allow delete: if isActive() && uid() == id && !existsAfter(dates());
+    }
+    function ownTask(t) {
+      return taskShape(t) && t.assigneeId == uid() && t.createdBy == uid() && t.assigneeManagerIds == [] && !('shared' in t) && !('assigneeManagerId' in t)
+        && t.status in ['todo', 'doing', 'done'] && t.sentAt == null && t.get('firstSent', null) == null && t.get('returns', 0) == 0
+        && t.comments == 0 && t.postedOn == '' && t.liveLink == ''
+        && (t.projectId == null ? t.projectName == '' : text(t.projectId, 1, 100) && text(t.projectName, 1, 200));
+    }
+    // An older task, moved here as it was. The shared copy goes in the same step.
+    function wasShared(tid, t) {
+      let path = t.projectId == null ? /databases/$(db)/documents/tasks/$(tid) : /databases/$(db)/documents/projects/$(t.projectId)/tasks/$(tid);
+      return !existsAfter(path) && t.diff(get(path).data).affectedKeys().hasOnly(['assigneeManagerIds', 'assigneeManagerId']);
+    }
+    // Only the dates of a private task, so points can be counted. Management reads these, and they never say what the task was.
+    match /dates/{tid} {
+      function own() { return /databases/$(db)/documents/users/$(uid())/own/$(tid); }
+      allow read: if isManagement();
+      allow create: if isActive() && sameDates(request.resource.data, getAfter(own()).data);
+      allow update: if isActive() && resource.data.personId == uid() && sameDates(request.resource.data, getAfter(own()).data);
+      allow delete: if isActive() && resource.data.personId == uid() && !existsAfter(own());
+    }
+    function sameDates(d, t) {
+      return d == { 'personId': t.assigneeId, 'dueDate': t.dueDate, 'agreedDue': t.get('agreedDue', t.dueDate), 'givenAt': t.get('givenAt', t.createdAt), 'status': t.status, 'completedAt': t.completedAt };
+    }
 
     // ---------- comments on a task ----------
     // They stay as a record: nobody can change or remove one.

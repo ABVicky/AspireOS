@@ -10,7 +10,7 @@ import { TaskPanel } from './pages/TaskPanel';
 import { RequestPopup, RequestsPage } from './pages/Requests';
 import { Slide, comeIn } from './motion';
 import { Brands, useLoadProjects, useTasksOf } from './queries';
-import { moveManagers } from './data';
+import { hideOwn, moveManagers } from './data';
 import { db } from './firebase';
 import { useCount, useDue, useRules } from './rewards';
 import { useAct, useSession } from './state';
@@ -95,12 +95,17 @@ function Shell() {
       <ul>{[...rest, { to: '/settings', label: 'Settings', icon: Settings, count: 0 }].map(({ to, label, icon: I, count }: { to: string; label: string; icon: typeof House; count?: number }) => <li key={to}><NavLink to={to} onClick={() => setMenu(false)}><I size={21} aria-hidden="true" />{label}{!!count && <span className="count">{count}<span className="sr"> waiting</span></span>}</NavLink></li>)}</ul>
       {mineBrands.length > 0 && <><h3>{me.role === 'management' ? 'Open brands' : 'Your brands'}</h3><ul>{mineBrands.map((p) => <li key={p.id}><NavLink to={`/projects/${p.id}`} onClick={() => setMenu(false)}><BrandMark id={p.id} name={p.name} size="s" />{p.name}</NavLink></li>)}</ul></>}</nav></Dialog>}
     {search && <SearchDialog pages={[...links, { to: '/settings', label: 'Settings', icon: Settings }]} onClose={() => setSearch(false)} />}
-    {older ? <MoveManagers /> : uncounted.length > 0 && <Count key={uncounted.join()} months={uncounted} />}<TaskPanel />
+    {older ? <MoveManagers /> : uncounted.length > 0 && <Count key={uncounted.join()} months={uncounted} />}{!brands.loading && !brands.error && <HideOwn list={list} />}<TaskPanel />
     <RequestPopup />
   </div></Brands>;
 }
 /** Once, after the change from one manager to several: gives everyone's older records the new form. */
 function MoveManagers() { const { people } = useSession(), began = useRef(false); useEffect(() => { if (began.current) return; began.current = true; moveManagers(db, people).catch((e) => console.error(e)); }, [people]); return null; }
+/** Once on each device: tasks this person made for themselves before those were private become private. */
+function HideOwn({ list }: { list: Project[] }) {
+  const { me } = useSession(), began = useRef(false), key = `own:${me.id}`;
+  useEffect(() => { if (began.current || localStorage.getItem(key)) return; began.current = true; hideOwn(db, me, list).then(() => localStorage.setItem(key, '1')).catch((e) => console.error(e)); }, [key, me, list]); return null;
+}
 /** Works out the rewards, quietly, the first time management has Orbit open on or after a Monday. */
 function Count({ months }: { months: string[] }) { useCount(months); return null; }
 /** Tells a brand's manager when work arrives for review while the app is open. */

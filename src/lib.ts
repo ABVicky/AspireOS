@@ -9,6 +9,8 @@ export const COMPANY = 'Aspire';
 export const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 export const today = () => iso(new Date());
 /** Task ids are only unique within a brand. */
+/** The task's place in the address: `own~` for a private one, the brand's id for brand work. */
+export const taskAt = (t: Task) => t.own ? `own~${t.id}` : t.projectId ? `${t.projectId}~${t.id}` : t.id;
 export const taskKey = (t: { projectId?: string | null; id: string }) => (t.projectId ?? '') + t.id;
 const parse = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 /** A real date in a sensible year. Date boxes let people type years like 20271. */
@@ -49,6 +51,8 @@ export const stepsOf = (t: Task): Step[] => (Array.isArray(t.steps) ? t.steps : 
 /** What this person may do with a task. The same rules are enforced by firestore.rules. */
 export function taskRights(p: Project | undefined, me: Person, t: Task) {
   const boss = me.role === 'management', mine = t.assigneeId === me.id, made = t.createdBy === me.id;
+  // Private: nobody else is involved, so there is nobody to approve it or talk to.
+  if (t.own) return { edit: true, move: true, talk: false, check: true, post: false };
   if (!t.projectId) { const edit = boss || made || !!t.assigneeManagerIds?.includes(me.id); return { edit, move: edit || mine, talk: edit || mine, check: edit, post: false }; }
   const live = p?.stage === 'active', on = !!p?.memberIds.includes(me.id), edit = live && (boss || (on && (made || p!.ownerIds.includes(me.id))));
   const check = live && (boss || (on && p!.ownerIds.includes(me.id)));
@@ -57,9 +61,9 @@ export function taskRights(p: Project | undefined, me: Person, t: Task) {
 /** Whether this person may agree to a new due date and set the size of the work: a manager of the work, and never the person who did it. The same as `judges` in firestore.rules. */
 export const judges = (p: Project | undefined, me: Person, t: Task) => t.assigneeId !== me.id && (me.role === 'management' || (t.projectId ? !!p?.ownerIds.includes(me.id) : !!t.assigneeManagerIds?.includes(me.id)));
 /** Creative work for a brand goes to its manager first. `check` says whether this person is the one who approves. */
-export const mustSend = (t: Task, check: boolean) => !!t.projectId && !check && needsCheck(t.kind);
+export const mustSend = (t: Task, check: boolean) => !t.own && !!t.projectId && !check && needsCheck(t.kind);
 /** The stages this person can move a task to. */
-export const canGo = (t: Task, check: boolean) => STATUSES.filter((s) => s === t.status || (s === 'changes' ? check : s !== 'done' || !mustSend(t, check)));
+export const canGo = (t: Task, check: boolean) => t.own ? STATUSES.filter((s) => s !== 'changes' && s !== 'review') : STATUSES.filter((s) => s === t.status || (s === 'changes' ? check : s !== 'done' || !mustSend(t, check)));
 export const isPost = (kind: string) => POSTS.includes(kind);
 /** Tasks of a brand waiting for its manager to look at them. */
 export const inReview = (p: Project) => p.stage === 'active' ? Object.entries(p.tasks).filter(([, t]) => t.s === 'review').map(([id]) => id) : [];

@@ -13,7 +13,9 @@ try {
   const self = await add(zoya, 'Sort my camera cards', { due: 0 }); assert.deepEqual(self, ['Zoya Ali (you)']); await row(zoya, 'Sort my camera cards').getByText('Agency work').waitFor(); step('employee adds their own task, and can only choose themselves');
   await add(zoya, 'Write the menu post', { brand: 'Bloom Cafe', priority: 'High' }); await row(zoya, 'Write the menu post').getByText('Bloom Cafe').waitFor(); step('employee adds a task on their brand');
   // Managers give work to their people
-  await sameer.getByLabel('Show tasks of').selectOption({ label: 'My whole team' }); await row(sameer, 'Sort my camera cards').waitFor(); step('manager sees the tasks their people made');
+  await sameer.getByLabel('Show tasks of').selectOption({ label: 'My whole team' }); await sameer.locator('.task-row').first().waitFor(); await sameer.getByRole('button', { name: 'Board' }).click(); await sameer.locator('.task').first().waitFor(); for (const t of ['Sort my camera cards', 'Write the menu post']) assert.equal(await sameer.getByText(t).count(), 0, t); await sameer.getByRole('button', { name: 'List' }).click();
+  await meera.getByLabel('Show tasks of').selectOption({ label: 'Zoya Ali' }); await meera.locator('.task-row').first().waitFor(); assert.equal(await meera.getByText('Sort my camera cards').count(), 0); await meera.getByLabel('Show tasks of').selectOption({ label: 'Everyone' }); step('nobody else sees tasks people made for themselves: not in the list, on the board, or for management');
+  await row(zoya, 'Sort my camera cards').getByText('Only you can see this').waitFor({ state: 'attached' });
   const team = await add(sameer, 'Collect three client reviews', { who: 'Zoya Ali', due: 1, priority: 'Urgent' }); assert.deepEqual(team.sort(), ['Harsh Patel', 'Isha Verma', 'Sameer Khan (you)', 'Zoya Ali']);
   await zoya.getByText('Sameer Khan gave you a task: Collect three client reviews').waitFor(); await row(zoya, 'Collect three client reviews').getByText('Urgent').waitFor(); step('manager gives a task, and the employee is told straight away');
   // Management gives work to anyone

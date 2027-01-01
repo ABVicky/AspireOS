@@ -6,7 +6,7 @@ import { assign, cancelRequest, postUpdate, removeMember, sendRequest, setComple
 import { db } from '../firebase';
 import { ago, canOwn, errorText, health, iso, kindText, monthName, monthOf, ownerNames, progress, sumMade, taskRights, thisMonth, today, toFinish, toPlan, names, toggle, managersFirst } from '../lib';
 import { celebrate, Glide, Slide } from '../motion';
-import { useProjects, withCurrentNames } from '../queries';
+import { useProjects, useTasksOf, withCurrentNames } from '../queries';
 import { useAct, useLive, useSession } from '../state';
 import type { Activity, ClientInfo, JoinRequest, Person, Project, Task, Update } from '../types';
 import { Avatar, BrandMark, Btn, Confirm, Dialog, Empty, Field, FormEnd, PageTitle, PeoplePick, Panel, part, PeoplePicker, Problem, Progress, ProjectCards, Skeleton, StageTag } from '../ui';
@@ -48,6 +48,8 @@ function ProjectView({ p }: { p: Project }) {
   const boss = me.role === 'management', member = p.memberIds.includes(me.id), owner = p.ownerIds.includes(me.id), team = member && p.members[me.id]?.kind !== 'helper', inside = member || boss, live = p.stage === 'active';
   const sub = (n: string) => collection(db, 'projects', p.id, n);
   const tasks = useLive<Task>(inside ? `t:${p.id}` : null, () => query(sub('tasks')));
+  // This person's private tasks for the brand. Only they see these on the board.
+  const mineOnly = useTasksOf(me.id), own = mineOnly.data.filter((t) => t.own && t.projectId === p.id);
   const reqs = useLive<JoinRequest>(inside ? `r:${p.id}` : null, () => query(sub('requests')));
   const updates = useLive<Update>(inside ? `u:${p.id}` : null, () => query(sub('updates'), orderBy('createdAt', 'desc'), limit(50)));
   const log = useLive<Activity>(inside ? `a:${p.id}` : null, () => query(sub('activity'), orderBy('createdAt', 'desc'), limit(15)));
@@ -59,10 +61,10 @@ function ProjectView({ p }: { p: Project }) {
   const pending = reqs.data.filter((r) => r.status === 'pending');
   const mineToAdd = owner ? people.filter((x) => x.active && x.managerIds.includes(me.id) && !p.memberIds.includes(x.id)) : [];
   // The board keeps to this month and whatever is still open, so it stays short as months go by.
-  const now = thisMonth(), current = tasks.data.filter((t) => t.status !== 'done' || t.dueDate.startsWith(now) || (!!t.completedAt && iso(t.completedAt.toDate()).startsWith(now))), finished = current.filter((t) => t.status === 'done').length;
+  const now = thisMonth(), recent = (t: Task) => t.status !== 'done' || t.dueDate.startsWith(now) || (!!t.completedAt && iso(t.completedAt.toDate()).startsWith(now)), current = tasks.data.filter(recent), finished = current.filter((t) => t.status === 'done').length;
   const made = sumMade(monthOf(p));
   const pr = progress(p); const left = pr.total - pr.done;
-  const mine = tasks.data.filter((t) => t.assigneeId === me.id && toFinish(t)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const mine = [...tasks.data, ...own].filter((t) => t.assigneeId === me.id && toFinish(t)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   // Everyone looking sees the moment the last task or the whole brand is finished.
   const moment = `${p.id} ${p.stage} ${pr.total > 0 && !left}`, was = useRef(moment);
   useEffect(() => {
@@ -95,8 +97,8 @@ function ProjectView({ p }: { p: Project }) {
     {next && <section className="nextstep" aria-label="Next step"><Lightbulb size={24} aria-hidden="true" /><div className="lead"><b>{next.text}</b>{next.more && <span className="soft">{next.more}</span>}</div>{next.button}</section>}
     <MonthPanel p={p} onChange={(owner || boss) && live ? () => setOpen('amounts') : undefined} onPlan={(team || boss) && live ? plan : undefined} />
     {inside && <section className="work" aria-label="Tasks"><header><h2>Tasks</h2>{current.length > 0 && <Progress total={current.length} done={finished} />}<Slide className="tabs views" role="group" aria-label="Show tasks as"><button type="button" aria-pressed={view === 'board'} onClick={() => show('board')}><Columns3 size={18} aria-hidden="true" />Board</button><button type="button" aria-pressed={view === 'calendar'} onClick={() => show('calendar')}><CalendarDays size={18} aria-hidden="true" />Calendar</button></Slide>{inside && live && <Btn look="main" onClick={() => setOpen('task')}><Plus size={18} aria-hidden="true" />Add task</Btn>}</header>
-      {tasks.error ? <Problem>{tasks.error}</Problem> : tasks.loading ? <Skeleton /> : view === 'calendar' ? <Calendar tasks={tasks.data} many canEdit={(t) => taskRights(p, me, t).edit} row={(t) => <TaskRow key={t.id} t={t} canStatus={taskRights(p, me, t).move} who />} />
-        : <TaskBoard tasks={current} canMove={(t) => taskRights(p, me, t).move} canEdit={(t) => taskRights(p, me, t).edit} onEdit={setEdit} />}</section>}
+      {tasks.error ? <Problem>{tasks.error}</Problem> : tasks.loading ? <Skeleton /> : view === 'calendar' ? <Calendar tasks={[...tasks.data, ...own]} many canEdit={(t) => taskRights(p, me, t).edit} row={(t) => <TaskRow key={t.id} t={t} canStatus={taskRights(p, me, t).move} who />} />
+        : <TaskBoard tasks={[...current, ...own.filter(recent)]} canMove={(t) => taskRights(p, me, t).move} canEdit={(t) => taskRights(p, me, t).edit} onEdit={setEdit} />}</section>}
     <div className="cols"><div>
       {inside && <><Panel title="Updates">{member && live && <UpdateForm p={p} />}{updates.error ? <Problem>{updates.error}</Problem> : updates.data.length ? <Glide as="ul" className="updates">{updates.data.map((u) => <li key={u.id} data-glide={u.id}><Avatar id={u.authorId} name={u.authorName} dept={find(u.authorId)?.departmentId} /><div><p><b>{u.authorName}</b> <span className="soft">{ago(u.createdAt)}</span></p><p className="words">{u.text}</p>{u.link && <a href={u.link} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open link</a>}</div></li>)}</Glide> : <Empty>No updates yet.</Empty>}</Panel></>}
       <Panel title="Brief"><div className="prose"><p className="words">{p.brief}</p>{p.briefLink && <p><a href={p.briefLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open client files</a></p>}{p.services.length > 0 && <dl className="facts flat-facts">{p.services.length > 0 && <div><dt>Services</dt><dd>{p.services.join(', ')}</dd></div>}</dl>}</div></Panel>

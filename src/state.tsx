@@ -3,7 +3,7 @@ import { collection, collectionGroup, doc, getDoc, onSnapshot, query, where, typ
 import { CircleCheckBig, TriangleAlert } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { claimInvite } from './data';
-import { auth, db } from './firebase';
+import { alive, auth, db, reconnect } from './firebase';
 import { errorText, managersOf } from './lib';
 import type { Department, JoinRequest, Person, PersonFields } from './types';
 
@@ -21,8 +21,14 @@ function follow(key: string, make: () => Query, tell: () => void) {
   if (!e) {
     const x: Entry = e = { state: LOADING, users: new Set(), stop: () => {} }; lists.set(key, x);
     const set = (state: Live<unknown>) => { x.state = state; x.users.forEach((f) => f()); };
-    x.stop = onSnapshot(make(), (s) => set({ data: s.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })), loading: false, error: '' }),
-      (err) => { if (!x.users.size) { drop(key, x); return; } console.error(key, err); set({ data: [], loading: false, error: errorText(err) }); });
+    // The browser may already hold part of a list from another page. Half a list gives wrong numbers, so wait for all of it, but not for ever on a bad line.
+    let wait = 0; const stop = onSnapshot(make(), { includeMetadataChanges: true }, (s) => {
+      if (!s.metadata.fromCache && !s.metadata.hasPendingWrites) alive();
+      if (!x.state.loading && !s.docChanges().length) return;
+      const show = () => set({ data: s.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })), loading: false, error: '' });
+      clearTimeout(wait); if (x.state.loading && s.metadata.fromCache && navigator.onLine) wait = window.setTimeout(show, 5000); else show();
+    }, (err) => { clearTimeout(wait); if (!x.users.size) { drop(key, x); return; } console.error(key, err); set({ data: [], loading: false, error: errorText(err) }); });
+    x.stop = () => { clearTimeout(wait); stop(); };
   }
   const mine = e; clearTimeout(mine.timer); mine.users.add(tell);
   return () => { mine.users.delete(tell); if (mine.users.size || lists.get(key) !== mine) return; if (mine.state.error) drop(key, mine); else mine.timer = setTimeout(() => drop(key, mine), KEEP); };
@@ -126,16 +132,24 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       {n.undo && <button type="button" onClick={async () => { set((l) => l.filter((x) => x.id !== n.id)); try { await n.undo!(); add('Undone'); } catch (e) { add(errorText(e), true); } }}>Undo</button>}</div>)}</div>
   </Notes.Provider>;
 }
-/** Runs a change, blocks double clicks, and says what happened. */
+/** While a change is saving, how often to check that the connection still works, and when to give its button back while it goes on saving. */
+const CHECK = 2000, LATE = 14_000;
+/** Changes still on their way after that. Closing the page would lose them, so the browser asks first. */
+let waiting = 0; const hold = (e: BeforeUnloadEvent) => e.preventDefault();
+const wait = (n: number) => { waiting += n; if (waiting) addEventListener('beforeunload', hold); else removeEventListener('beforeunload', hold); };
+/** `late`: still saving, so there is no value yet. It is already on screen and must not be sent again. */
+type Done<T> = { ok: true; late?: false; value: T } | { ok: true; late: true; value?: undefined } | { ok: false };
+/** Runs a change, blocks double clicks, and says what happened. The button never stays blocked for longer than LATE. */
 export function useAct() {
   const say = useContext(Notes);
   const [busy, setBusy] = useState(false);
-  const act = useCallback(async <T,>(fn: () => Promise<T>, done?: string, undo?: () => Promise<unknown>): Promise<{ ok: true; value: T } | { ok: false }> => {
+  const act = useCallback(async <T,>(fn: () => Promise<T>, done?: string, undo?: () => Promise<unknown>): Promise<Done<T>> => {
     if (!navigator.onLine) { say('No connection. Check your internet and try again.', true); return { ok: false }; }
-    setBusy(true);
-    try { const value = await fn(); if (done) say(done, false, undo); return { ok: true, value }; }
-    catch (e) { say(errorText(e), true); return { ok: false }; }
-    finally { setBusy(false); }
+    setBusy(true); let late = false, giveUp = 0; const began = Date.now(), stuck = window.setInterval(() => { if (Date.now() - began > 7000) reconnect(); }, CHECK);
+    const job = fn().then((value): Done<T> => { if (done) say(done, false, undo); return { ok: true, value }; }, (e): Done<T> => { say(errorText(e), true); return { ok: false }; })
+      .finally(() => { clearInterval(stuck); clearTimeout(giveUp); if (late) wait(-1); });
+    const limit = new Promise<Done<T>>((ok) => { giveUp = window.setTimeout(() => { late = true; wait(1); say('Still saving, the connection is slow. Keep Orbit open until it is done.'); ok({ ok: true, late: true }); }, LATE); });
+    try { return await Promise.race([job, limit]); } finally { setBusy(false); }
   }, [say]);
   return { act, busy, say };
 }

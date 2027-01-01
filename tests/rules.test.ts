@@ -25,8 +25,10 @@ const ask = async (from: string, pid: string, to: string) => data.sendRequest(as
 const put = async (from: string, pid: string, to: string, own = false) => data.assign(as(from), await person(from), await project(pid), await person(to), own);
 const start = async (who: string, manager: string, f = brand) => data.addBrand(as(who), await person(who), f, client, await person(manager));
 const accept = async (who: string, pid: string) => data.acceptRequest(as(who), await person(who), await req(pid, who));
-const add = async (who: string, pid: string, to: string) => data.addTask(as(who), await person(who), await project(pid), { ...task, assigneeId: to }, await person(to));
-const give = async (who: string, to: string) => data.addTask(as(who), await person(who), null, { ...task, assigneeId: to }, await person(to));
+// Work the team sees, whoever does it. Use `self` for a private one.
+const add = async (who: string, pid: string, to: string) => data.addTask(as(who), await person(who), await project(pid), { ...task, assigneeId: to }, await person(to), [], undefined, true);
+const self = async (who: string, pid: string | null) => data.addTask(as(who), await person(who), pid ? await project(pid) : null, { ...task, assigneeId: who }, await person(who));
+const give = async (who: string, to: string) => data.addTask(as(who), await person(who), null, { ...task, assigneeId: to }, await person(to), [], undefined, true);
 const loose = (id: string) => admin(async (db) => ({ id, ...(await getDoc(doc(db, 'tasks', id))).data() }) as Task);
 const status = async (who: string, pid: string, tid: string, s: Status, words = '') => data.setTaskStatus(as(who), await person(who), await taskOf(pid, tid), s, words);
 
@@ -301,8 +303,8 @@ describe('gaps found in review stay closed', () => {
   });
   test('names on tasks cannot be forged', async () => {
     const id = await live(); const z = await person('zoya'), pr = await project(id);
-    await no(data.addTask(as('zoya'), { ...z, name: 'Meera Kapoor' }, pr, { ...task, assigneeId: 'zoya' }, z));
-    await no(data.addTask(as('zoya'), z, { ...pr, name: 'Other project' }, { ...task, assigneeId: 'zoya' }, z));
+    await no(data.addTask(as('zoya'), { ...z, name: 'Meera Kapoor' }, pr, { ...task, assigneeId: 'zoya' }, z, [], undefined, true));
+    await no(data.addTask(as('zoya'), z, { ...pr, name: 'Other project' }, { ...task, assigneeId: 'zoya' }, z, [], undefined, true));
   });
   test('a member who was also made a manager can be removed by management only', async () => {
     const id = await live(); await ask('sameer', id, 'kabir'); await accept('kabir', id); await put('meera', id, 'kabir', true);
@@ -369,6 +371,42 @@ describe('gaps found in review stay closed', () => {
     await yes(give('meera', 'zoya')); await yes(give('meera', 'sameer')); await yes(give('meera', 'meera')); await yes(give('sameer', 'zoya')); await yes(give('zoya', 'zoya'));
     await no(give('sameer', 'ananya')); await no(give('sameer', 'divya')); await no(give('zoya', 'harsh')); await no(give('zoya', 'sameer')); await no(give('zoya', 'meera'));
   });
+  test('a task for yourself is private, on a brand too', async () => {
+    const id = await live(), mine = (w: string, t: string) => admin(async (db) => ({ ...(await getDoc(doc(db, 'users', w, 'own', t))).data(), id: t, own: true }) as Task), dates = (t: string) => admin(async (db) => (await getDoc(doc(db, 'dates', t))).data());
+    for (const make of [() => self('zoya', null), () => self('zoya', id)]) {
+      const t = await yes(make()), z = as('zoya'), Z = await person('zoya'); const now = () => mine('zoya', t);
+      expect((await project(id)).tasks[t]).toBeUndefined(); expect((await loose(t)).title).toBeUndefined(); expect((await taskOf(id, t)).title).toBeUndefined();
+      for (const w of ['sameer', 'meera', 'harsh', 'ananya']) { await no(getDoc(doc(as(w), 'users', 'zoya', 'own', t))); await no(getDocs(collection(as(w), 'users', 'zoya', 'own'))); await no(getDocs(collectionGroup(as(w), 'own'))); await no(updateDoc(doc(as(w), 'users', 'zoya', 'own', t), { title: 'Mine' })); await no(deleteDoc(doc(as(w), 'users', 'zoya', 'own', t))); }
+      expect((await yes(getDocs(collection(z, 'users', 'zoya', 'own')))).size).toBeGreaterThan(0);
+      // Management can read the dates for points, and nothing that says what it was.
+      expect(Object.keys((await yes(getDoc(doc(as('meera'), 'dates', t)))).data()!).sort()).toEqual(['agreedDue', 'completedAt', 'dueDate', 'givenAt', 'personId', 'status']); await no(getDoc(doc(as('sameer'), 'dates', t)));
+      await yes(data.setTaskStatus(z, Z, await now(), 'doing')); await yes(data.setTaskStatus(z, Z, await now(), 'done')); expect((await dates(t))!.status).toBe('done'); await yes(data.setTaskStatus(z, Z, await now(), 'todo')); await yes(data.setSteps(z, await now(), [{ id: 'a', t: 'x', d: true }]));
+      await yes(data.editTask(z, Z, await now(), { ...task, title: 'Changed', dueDate: '2030-01-01', assigneeId: 'zoya' }, Z)); expect(await dates(t)).toMatchObject({ dueDate: '2030-01-01', agreedDue: '2029-12-01' });
+      // The dates that count cannot be changed on their own, or in the person's favour.
+      await no(updateDoc(doc(z, 'dates', t), { status: 'done' })); await no(deleteDoc(doc(z, 'dates', t))); await no(updateDoc(doc(z, 'users', 'zoya', 'own', t), { status: 'doing' })); await no(updateDoc(doc(z, 'users', 'zoya', 'own', t), { title: 'x'.repeat(200) }));
+      const b = writeBatch(z); b.update(doc(z, 'users', 'zoya', 'own', t), { agreedDue: '2031-01-01' }); b.update(doc(z, 'dates', t), { agreedDue: '2031-01-01' }); await no(b.commit());
+      await yes(data.deleteTask(z, Z, await now())); expect(await dates(t)).toBeUndefined();
+    }
+    expect(await admin(async (db) => (await getDocs(collection(db, 'activity'))).size)).toBe(0);
+  });
+  test('a private task given to someone else becomes a normal one', async () => {
+    const id = await live(), P = await project(id), t = await self('zoya', id), own = await admin(async (db) => ({ ...(await getDoc(doc(db, 'users', 'zoya', 'own', t))).data(), id: t, own: true }) as Task);
+    await no(data.shareTask(as('zoya'), await person('zoya'), P, own, { ...task, assigneeId: 'karan' }, await person('karan')));
+    const n = await yes(data.shareTask(as('zoya'), await person('zoya'), P, own, { ...task, assigneeId: 'ananya' }, await person('ananya')));
+    expect((await taskOf(id, n)).assigneeId).toBe('ananya'); expect((await project(id)).tasks[n].a).toBe('ananya'); await admin(async (db) => { expect((await getDoc(doc(db, 'users', 'zoya', 'own', t))).exists()).toBe(false); expect((await getDoc(doc(db, 'dates', t))).exists()).toBe(false); });
+  });
+  test('older tasks people made for themselves become private, and shared work stays', async () => {
+    const id = await live(), z = await person('zoya'), P = await project(id), old = (p: Project | null, to = z, by = z, f = {}) => data.addTask(as(by.id), by, p, { ...task, assigneeId: to.id, ...f }, to, [], undefined, true);
+    const strip = (path: string[]) => admin((db) => updateDoc(doc(db, path[0], ...path.slice(1)), { shared: deleteField() }));
+    const a = await old(null), b = await old(P), c = await old(P), seen = await old(null), plan = await old(P), given = await old(P, z, await person('sameer')); // `plan` keeps its mark
+    await data.setTaskStatus(as('zoya'), z, await loose(a), 'done'); await data.addComment(as('zoya'), z, await loose(seen), 'Hi'); await data.setTaskStatus(as('zoya'), z, await taskOf(id, c), 'done');
+    await strip(['tasks', a]); await strip(['tasks', seen]); await strip(['projects', id, 'tasks', b]); await strip(['projects', id, 'tasks', c]);
+    await no(data.hideOwn(as('sameer'), z, [await project(id)])); await yes(data.hideOwn(as('zoya'), z, [await project(id)])); await yes(data.hideOwn(as('zoya'), z, [await project(id)]));
+    const now = await admin(async (db) => (await getDocs(collection(db, 'users', 'zoya', 'own'))).docs.map((d) => d.id)); expect(now.sort()).toEqual([a, b].sort());
+    expect(Object.keys((await project(id)).tasks).sort()).toEqual([c, plan, given].sort()); expect((await loose(seen)).title).toBe('Do it'); expect((await loose(a)).title).toBeUndefined();
+    // Nobody can hide work that was given to them.
+    const g = await taskOf(id, given), db = as('zoya'), w = writeBatch(db), { id: _, ...x } = g; w.set(doc(db, 'users', 'zoya', 'own', given), { ...x, assigneeManagerIds: [] }); await no(w.commit());
+  });
   test('agency work: who can see and change it', async () => {
     const id = await give('meera', 'zoya'); const t = () => loose(id); const see = (w: string) => getDoc(doc(as(w), 'tasks', id));
     for (const w of ['zoya', 'sameer', 'meera', 'arjun']) await yes(see(w)); for (const w of ['harsh', 'divya', 'rohan']) await no(see(w));
@@ -381,7 +419,6 @@ describe('gaps found in review stay closed', () => {
     await yes(getDocs(collection(as('zoya'), 'tasks', id, 'comments'))); await no(getDocs(collection(as('harsh'), 'tasks', id, 'comments')));
     await no(updateDoc(doc(as('zoya'), 'tasks', id), { projectId: 'x' })); await no(updateDoc(doc(as('zoya'), 'tasks', id), { createdBy: 'zoya' }));
     await no(data.deleteTask(as('zoya'), await person('zoya'), await t())); await yes(data.deleteTask(as('meera'), await person('meera'), await t()));
-    const own = await give('zoya', 'zoya'); await yes(data.editTask(as('zoya'), await person('zoya'), await loose(own), { ...task, title: 'Changed', assigneeId: 'zoya' }, await person('zoya'))); await yes(data.deleteTask(as('zoya'), await person('zoya'), await loose(own)));
   });
   test('management gives tasks on any brand; helpers only to themselves', async () => {
     const id = await live(); const t = await yes(add('meera', id, 'zoya')); await no(add('meera', id, 'karan'));
@@ -410,7 +447,7 @@ describe('gaps found in review stay closed', () => {
     for (const u of Object.values(USUAL)) for (const k of Object.keys(u)) expect(OUTPUTS.map((o) => o.id)).toContain(k);
     for (const o of OUTPUTS) { expect(o.kinds).toContain(o.make[0]); for (const k of o.kinds) expect(workOf(k), k).toBeTruthy(); }
     await no(start('meera', 'sameer', { ...brand, platforms: ['MySpace'] })); expect(Object.keys(USUAL).sort()).toEqual([...SERVICES].sort()); expect(Object.keys(PLANS).sort()).toEqual([...SERVICES].sort());
-    const me = await person('zoya'), make = (kind: string, platform = '', list?: string[]) => data.addTask(as('zoya'), me, null, { ...task, assigneeId: 'zoya', kind, platform }, me, list);
+    const me = await person('zoya'), make = (kind: string, platform = '', list?: string[]) => data.addTask(as('zoya'), me, null, { ...task, assigneeId: 'zoya', kind, platform }, me, list, undefined, true);
     for (const w of WORK) await yes(make(w.id, w.on, w.steps));
     for (const x of PLATFORMS) await yes(make('', x));
     await no(make('invoice')); await no(make('reel', 'MySpace'));
@@ -467,7 +504,7 @@ describe('gaps found in review stay closed', () => {
 });
 
 describe('creative reviews', () => {
-  const make = async (who: string, pid: string, to: string, kind = 'reel') => data.addTask(as(who), await person(who), await project(pid), { ...task, kind, assigneeId: to }, await person(to));
+  const make = async (who: string, pid: string, to: string, kind = 'reel') => data.addTask(as(who), await person(who), await project(pid), { ...task, kind, assigneeId: to }, await person(to), [], undefined, true);
   const edit = async (who: string, pid: string, id: string, f: object) => data.editTask(as(who), await person(who), await taskOf(pid, id), { ...task, assigneeId: 'zoya', kind: 'reel', ...f }, await person('zoya'));
   const said = (pid: string, id: string) => admin(async (db) => (await getDocs(collection(db, 'projects', pid, 'tasks', id, 'comments'))).docs.map((d) => d.data()));
   test('sent, sent back, sent again, approved', async () => {
@@ -483,7 +520,7 @@ describe('creative reviews', () => {
     const id = await live();
     for (const w of WORK) { const t = await make('sameer', id, 'zoya', w.id); await (CHECKED.includes(w.id) ? no : yes)(status('zoya', id, t, 'done')); }
     const own = await make('sameer', id, 'sameer'); await yes(status('sameer', id, own, 'done'));
-    const me = await person('zoya'), a = await data.addTask(as('zoya'), me, null, { ...task, kind: 'reel', assigneeId: 'zoya' }, me); await yes(data.setTaskStatus(as('zoya'), me, await loose(a), 'done'));
+    const me = await person('zoya'), a = await data.addTask(as('zoya'), me, null, { ...task, kind: 'reel', assigneeId: 'zoya' }, me, [], undefined, true); await yes(data.setTaskStatus(as('zoya'), me, await loose(a), 'done'));
   });
   test('the review cannot be stepped around', async () => {
     const id = await live(), mine = await make('zoya', id, 'zoya'), other = await make('zoya', id, 'zoya', '');

@@ -35,7 +35,7 @@ export function PlanDialog({ p, month, onClose }: { p: Project; month?: string; 
     e.preventDefault(); if (!chosen.length || bad) return; const done: string[] = [];
     const r = await act(async () => {
       // One at a time: the brand's own list of tasks is checked with each one.
-      try { for (const x of chosen) { const [title, kind, on] = x.task; await addTask(db, me, p, { title, details: '', assigneeId: x.who, dueDate: x.due, priority: 'normal', kind, platform: on }, staff.find((s) => s.id === x.who)!, workOf(kind)?.steps); done.push(x.key); } }
+      try { for (const x of chosen) { const [title, kind, on] = x.task; await addTask(db, me, p, { title, details: '', assigneeId: x.who, dueDate: x.due, priority: 'normal', kind, platform: on }, staff.find((s) => s.id === x.who)!, workOf(kind)?.steps, undefined, true); done.push(x.key); } }
       finally { setSaved((s) => [...s, ...done]); }
     }, `${chosen.length} ${chosen.length === 1 ? 'task' : 'tasks'} added`);
     if (r.ok) onClose();

@@ -50,10 +50,16 @@ export interface Task {
   agreedDue?: string;
   /** When this person got it, when they first sent it, and how often it came back for changes that count. */
   givenAt?: Timestamp | null; firstSent?: Timestamp | null; returns?: number;
+  /** Made by someone for themselves, so only they can see it. Not saved: it comes from where the task is kept. */
+  own?: true;
+  /** For yourself, but part of a brand's month plan or meeting notes, so the team sees it. */
+  shared?: true;
 }
 export interface Update { id: string; projectId: string; projectName: string; authorId: string; authorName: string; text: string; link: string; createdAt: Timestamp | null }
 export interface Activity { id: string; projectId: string | null; projectName: string; actorId: string; actorName: string; text: string; createdAt: Timestamp | null }
 export interface BrandFields { name: string; brief: string; briefLink: string; services: string[]; platforms: string[]; monthly: Record<string, number>; logo: string; links: Record<string, string> }
+/** The dates of a private task, for counting points. Never its title or brand. */
+export interface Dates { id: string; personId: string; dueDate: string; agreedDue: string; givenAt: Timestamp | null; status: Status; completedAt: Timestamp | null }
 export interface TaskFields { title: string; details: string; assigneeId: string; dueDate: string; priority: Priority; kind: string; platform: string; size?: Size }
 /** `about` marks a comment that came with a review step: sent, changes asked for, or approved. */
 export interface TaskComment { id: string; authorId: string; authorName: string; text: string; createdAt: Timestamp | null; about?: 'review' | 'changes' | 'done' }

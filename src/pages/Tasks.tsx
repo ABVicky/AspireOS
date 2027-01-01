@@ -1,10 +1,10 @@
-import { Check, CircleCheckBig, CirclePlay, Eye, Flag, FoldHorizontal, ListChecks, ListTodo, MessageSquare, Pencil, PencilLine, Play, Plus, RotateCcw, Send } from 'lucide-react';
+import { Check, CircleCheckBig, CirclePlay, Eye, Flag, FoldHorizontal, ListChecks, ListTodo, LockKeyhole, MessageSquare, Pencil, PencilLine, Play, Plus, RotateCcw, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
-import { addTask, deleteTask, editTask, setTaskStatus } from '../data';
+import { addTask, deleteTask, editTask, setTaskStatus, shareTask } from '../data';
 import { db } from '../firebase';
-import { AGENCY, brandOf, canGiveTo, canGo, goodDay, judges, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskRights, today, taskKey } from '../lib';
+import { AGENCY, brandOf, canGiveTo, canGo, goodDay, judges, mustSend, PRIORITIES, priorityText, STATUSES, statusText, stepsOf, taskAt, taskRights, today, taskKey } from '../lib';
 import { calm, Slide, useGlide, usePhone } from '../motion';
 import { useProjects, useRights } from '../queries';
 import { useRules } from '../rewards';
@@ -70,7 +70,7 @@ export function StatusPicker({ t }: { t: Task }) {
 }
 /** Opens a task's details over the current page. */
 export function TaskLink({ t, children, look = 'task-name' }: { t: Task; children: ReactNode; look?: string }) {
-  const { search } = useLocation(); const n = new URLSearchParams(search); n.set('task', t.projectId ? `${t.projectId}~${t.id}` : t.id);
+  const { search } = useLocation(); const n = new URLSearchParams(search); n.set('task', taskAt(t));
   return <Link to={{ search: n.toString() }} draggable={false} className={look}>{children}</Link>;
 }
 /** What kind of work this is, and where it goes: a small sign, then "Reel" or "Blog article". */
@@ -78,9 +78,11 @@ export function WorkTag({ t, full }: { t: Task; full?: boolean }) {
   const w = workOf(t.kind); if (!w && !t.platform) return null;
   return <span className="work-tag" title={[w?.label, t.platform].filter(Boolean).join(', ')}>{t.platform && <PlatformMark name={t.platform} />}{w ? <span>{w.label}{t.platform && <span className={full ? '' : 'sr'}>{full ? ` for ${t.platform}` : `, ${t.platform}`}</span>}</span> : t.platform}</span>;
 }
+/** Marks a private task. */
+const Lock = ({ t }: { t: Task }) => t.own ? <span className="extra" title="Only you can see this"><LockKeyhole size={15} aria-hidden="true" /><span className="sr">Only you can see this</span></span> : null;
 function Extras({ t }: { t: Task }) {
   const steps = stepsOf(t), done = steps.filter((x) => x.d).length;
-  return <>{steps.length > 0 && <span className="extra" title="Checklist"><ListChecks size={16} aria-hidden="true" /><span className="sr">Checklist </span>{done}/{steps.length}</span>}{t.comments > 0 && <span className="extra" title="Comments"><MessageSquare size={15} aria-hidden="true" />{t.comments}<span className="sr"> comments</span></span>}</>;
+  return <><Lock t={t} />{steps.length > 0 && <span className="extra" title="Checklist"><ListChecks size={16} aria-hidden="true" /><span className="sr">Checklist </span>{done}/{steps.length}</span>}{t.comments > 0 && <span className="extra" title="Comments"><MessageSquare size={15} aria-hidden="true" />{t.comments}<span className="sr"> comments</span></span>}</>;
 }
 /** One line per task, for lists that mix brands. */
 export function TaskRow({ t, canStatus, linked = true, who }: { t: Task; canStatus: boolean; linked?: boolean; who?: boolean }) {
@@ -142,7 +144,7 @@ export function TaskBoard({ tasks: every, canMove, canEdit, onEdit, onAdd, brand
         {canEdit(t) && <button type="button" className="icon-btn" aria-label={`Edit ${t.title}`} title="Edit" onClick={() => onEdit(t)}><Pencil size={16} /></button>}
         <span className="card-title"><TaskCheck t={t} can={can} /><TaskLink t={t}>{t.title}</TaskLink></span>
         {!done && brands && typed && <span className="under"><WorkTag t={t} /></span>}{!done && <Steps t={t} />}
-        <span className="task-info"><span className="who" title={name}><Avatar id={t.assigneeId} name={name} dept={who?.departmentId} size="s" /><span>{t.assigneeId === me.id ? 'You' : <>{first}{rest.length > 0 && <span className="sr"> {rest.join(' ')}</span>}</>}</span></span>{t.comments > 0 && !done && <span className="extra" title="Comments"><MessageSquare size={15} aria-hidden="true" />{t.comments}<span className="sr"> comments</span></span>}{!done && <DueChip date={t.dueDate} />}</span>
+        <span className="task-info"><span className="who" title={name}><Avatar id={t.assigneeId} name={name} dept={who?.departmentId} size="s" /><span>{t.assigneeId === me.id ? 'You' : <>{first}{rest.length > 0 && <span className="sr"> {rest.join(' ')}</span>}</>}</span></span><Lock t={t} />{t.comments > 0 && !done && <span className="extra" title="Comments"><MessageSquare size={15} aria-hidden="true" />{t.comments}<span className="sr"> comments</span></span>}{!done && <DueChip date={t.dueDate} />}</span>
         {who?.active === false && s !== 'done' && <span className="late-text">{first} has left. Give this to someone else.</span>}
         {can && !done && <TaskButtons t={t} card />}</li>; })}</ul>
       {!fits(s) && !list.length && <p className="column-empty">{empty[s]}</p>}{s === 'done' && list.length > 5 && <Btn small look="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</Btn>}
@@ -161,24 +163,24 @@ export function TaskDialog({ p: fixed, task, pick, forId, onClose }: { p: Projec
   const placesOf = (x: Project | null) => x?.platforms?.length ? PLATFORMS.filter((y) => x.platforms.includes(y)) : PLATFORMS; const places = [...new Set([...placesOf(p), ...(f.platform ? [f.platform] : [])])], work = workOf(f.kind);
   const [withSteps, setWithSteps] = useState(true);
   // Someone who cannot approve creative work cannot turn it into another type either.
-  const kept = !!task?.projectId && needsCheck(task.kind) && !taskRights(p ?? undefined, me, task).check, kinds = [...ownKinds(p).concat(isOwn(f.kind) ? f.kind : []).filter((x, i, l) => l.indexOf(x) === i).map((x) => workOf(x)!), ...WORK].filter((w) => !kept || needsCheck(w.id)), kindGroups = [...new Set(kinds.map((w) => w.group))], look = !!p && needsCheck(f.kind) && !!f.assigneeId && !p.ownerIds.includes(f.assigneeId) && find(f.assigneeId)?.role !== 'management';
+  const kept = !!task?.projectId && needsCheck(task.kind) && !taskRights(p ?? undefined, me, task).check, kinds = [...ownKinds(p).concat(isOwn(f.kind) ? f.kind : []).filter((x, i, l) => l.indexOf(x) === i).map((x) => workOf(x)!), ...WORK].filter((w) => !kept || needsCheck(w.id)), kindGroups = [...new Set(kinds.map((w) => w.group))], alone = f.assigneeId === me.id && (!task || !!task.own), look = !alone && !!p && needsCheck(f.kind) && !!f.assigneeId && !p.ownerIds.includes(f.assigneeId) && find(f.assigneeId)?.role !== 'management';
   // How big the work is counts towards the score, so only a manager of the work sets it.
-  const judge = task ? judges(p ?? undefined, me, task) : me.role === 'management' || !!f.assigneeId && f.assigneeId !== me.id;
+  const judge = task && !task.own ? judges(p ?? undefined, me, task) : !alone && me.role === 'management' || !!f.assigneeId && f.assigneeId !== me.id;
   const gone = task && !staff.some((x) => x.id === task.assigneeId); // Still theirs until someone picks a new person.
   const bad = { title: f.title.trim().length < 2 ? 'Say what needs doing.' : '', dueDate: !goodDay(f.dueDate) ? 'Choose a date.' : '', who: !f.assigneeId ? 'Choose a person.' : '' };
   const save = async (e: FormEvent) => {
     e.preventDefault(); setTried(true); if (bad.title || bad.dueDate || bad.who) return;
     const v = { ...f, size: judge ? f.size : 'medium' as Size, title: f.title.trim(), details: f.details.trim() }, who = find(f.assigneeId) ?? { name: task?.assigneeName ?? '', managerIds: [] };
-    if ((await act<unknown>(() => task ? editTask(db, me, task, v, who, judge) : addTask(db, me, p, v, find(f.assigneeId)!, withSteps ? work?.steps : []), task ? 'Task saved' : f.assigneeId === me.id ? 'Task added' : `Task given to ${who.name}`)).ok) onClose();
+    if ((await act<unknown>(() => task?.own && !alone ? shareTask(db, me, p, task, v, find(f.assigneeId)!) : task ? editTask(db, me, task, v, who, judge) : addTask(db, me, p, v, find(f.assigneeId)!, withSteps ? work?.steps : []), alone ? task ? 'Task saved' : 'Task added. Only you can see it' : task && !task.own ? 'Task saved' : `Task given to ${who.name}`)).ok) onClose();
   };
-  if (sure && task) return <Confirm title="Delete this task?" text={<>"{task.title}" will be removed for everyone. This cannot be undone.</>} action="Delete task" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteTask(db, me, task), 'Task deleted')).ok) onClose(); }} />;
+  if (sure && task) return <Confirm title="Delete this task?" text={<>"{task.title}" will be removed{task.own ? '' : ' for everyone'}. This cannot be undone.</>} action="Delete task" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteTask(db, me, task), 'Task deleted')).ok) onClose(); }} />;
   return <Dialog title={task ? 'Edit task' : 'Add a task'} onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote />
     <Field must label="Task" error={tried ? bad.title : ''}>{(a) => <input {...a} data-autofocus maxLength={160} value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} />}</Field>
     {pick && <Field label="Brand" hint={pid ? 'Only people already on this brand can be chosen.' : 'Choose a brand, or keep it as agency work.'}>{(a) => <select {...a} value={pid} onChange={(e) => { const x = list.find((y) => y.id === e.target.value) ?? null; setPid(x?.id ?? ''); set({ ...f, assigneeId: choice(x).some((y) => y.id === f.assigneeId) ? f.assigneeId : '', platform: placesOf(x).includes(f.platform) ? f.platform : '', kind: isOwn(f.kind) && !ownKinds(x).includes(f.kind) ? '' : f.kind }); }}><option value="">{AGENCY} (no brand)</option>{brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>}
     <div className="pair"><Field label="Type of work" optional>{(a) => <select {...a} value={f.kind} onChange={(e) => { const w = workOf(e.target.value); set({ ...f, kind: e.target.value, platform: f.platform || (w?.on && placesOf(p).includes(w.on) ? w.on : '') }); }}>{!kept && <option value="">Something else</option>}{kindGroups.map((g) => <optgroup key={g} label={g}>{kinds.filter((w) => w.group === g).map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</optgroup>)}</select>}</Field>
       <Field label="Platform" optional>{(a) => <select {...a} value={f.platform} onChange={(e) => set({ ...f, platform: e.target.value })}><option value="">Not for one platform</option>{places.map((x) => <option key={x}>{x}</option>)}</select>}</Field></div>
     {!task && !!work?.steps.length && <label className="with-steps"><input type="checkbox" checked={withSteps} onChange={() => setWithSteps(!withSteps)} /><span><b>Add the usual checklist</b><span className="soft">{work.steps.join(', ')}</span></span></label>}
-    <div className="pair"><Field must label="Who" error={tried ? bad.who : ''} hint={look ? 'The brand\'s manager approves this before it is completed.' : undefined}>{(a) => <select {...a} value={f.assigneeId} onChange={(e) => set({ ...f, assigneeId: e.target.value })}>{!f.assigneeId && <option value="">Choose a person</option>}{gone && <option value={task.assigneeId}>{find(task.assigneeId)?.name ?? task.assigneeName}{find(task.assigneeId)?.active && (!p || p.memberIds.includes(task.assigneeId)) ? '' : ' (no longer available)'}</option>}{staff.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (you)' : ''}</option>)}</select>}</Field>
+    <div className="pair"><Field must label="Who" error={tried ? bad.who : ''} hint={alone ? 'Only you will see this task.' : task?.own ? 'It stops being private once you give it to someone.' : look ? 'The brand\'s manager approves this before it is completed.' : undefined}>{(a) => <select {...a} value={f.assigneeId} onChange={(e) => set({ ...f, assigneeId: e.target.value })}>{!f.assigneeId && <option value="">Choose a person</option>}{gone && <option value={task.assigneeId}>{find(task.assigneeId)?.name ?? task.assigneeName}{find(task.assigneeId)?.active && (!p || p.memberIds.includes(task.assigneeId)) ? '' : ' (no longer available)'}</option>}{staff.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (you)' : ''}</option>)}</select>}</Field>
       <Field must label="Due date" error={tried ? bad.dueDate : ''} hint={f.dueDate && f.dueDate < today() ? 'This date has passed.' : undefined}>{(a) => <input {...a} type="date" max="2099-12-31" value={f.dueDate} onChange={(e) => set({ ...f, dueDate: e.target.value })} />}</Field></div>
     <fieldset className="field prios"><legend>Priority</legend><div>{PRIORITIES.map((x) => <label key={x} className={`p-${x}${f.priority === x ? ' on' : ''}`}><input type="radio" name="priority" checked={f.priority === x} onChange={() => set({ ...f, priority: x })} /><Flag size={16} strokeWidth={2.4} aria-hidden="true" />{priorityText[x]}</label>)}</div></fieldset>
     {rules && judge && <Field label="Size of the work" hint="Larger work weighs more in the reward score.">{(a) => <select {...a} value={f.size} onChange={(e) => set({ ...f, size: e.target.value as Size })}>{SIZES.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>}</Field>}

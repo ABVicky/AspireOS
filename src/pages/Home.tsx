@@ -92,7 +92,7 @@ function DayPanel({ tasks, slot, slots, many, projects }: { tasks: Task[]; slot:
 /** Type and press Enter: the task is yours, due on the day you are looking at. */
 function QuickAdd({ date }: { date: string }) {
   const { me } = useSession(); const { act, busy } = useAct(); const [title, setTitle] = useState('');
-  const save = async (e: FormEvent) => { e.preventDefault(); const t = title.trim(); if (t.length < 2 || busy) return; if ((await act(() => addTask(db, me, null, { title: t, details: '', assigneeId: me.id, dueDate: date, priority: 'normal', kind: '', platform: '' }, me), 'Task added')).ok) setTitle(''); };
+  const save = async (e: FormEvent) => { e.preventDefault(); const t = title.trim(); if (t.length < 2 || busy) return; if ((await act(() => addTask(db, me, null, { title: t, details: '', assigneeId: me.id, dueDate: date, priority: 'normal', kind: '', platform: '' }, me), 'Task added. Only you can see it')).ok) setTitle(''); };
   return <form className="quick" onSubmit={save}><Plus size={20} aria-hidden="true" /><input aria-label="Add a task for yourself" placeholder={`Add something for yourself, due ${date === today() ? 'today' : dayText(date)}`} maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />{title.trim().length > 1 && <Btn type="submit" small look="main" disabled={busy}>Add</Btn>}</form>;
 }
 /** Brands someone works on but does not manage. */

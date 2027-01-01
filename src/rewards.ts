@@ -4,11 +4,11 @@ import { collection, documentId, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useRef } from 'react';
 import { publish } from './data';
 import { db } from './firebase';
-import { addMonths, thisMonth, today } from './lib';
+import { addMonths, OPEN, thisMonth, today } from './lib';
 import { useDoneSince, useOpenTasks } from './queries';
 import { champions, countedMonth, publicBoard, scoreOf, settlesOn, thisMonday, type Row } from './score';
 import { useLive, useSession } from './state';
-import type { Ask, Board, Checks, Leave, RewardRules, SavedResult } from './types';
+import type { Ask, Board, Checks, Dates, Leave, RewardRules, SavedResult, Task } from './types';
 export type Scope = 'me' | 'team' | 'all';
 /** The reward rules, or nothing while rewards are off. */
 export function useRules() { const r = useLive<RewardRules & { id: string }>('rewards:rules', () => collection(db, 'rewards')); return { rules: r.data[0] as RewardRules | undefined, loading: r.loading, error: r.error }; }
@@ -43,16 +43,18 @@ export function useDue(): string[] {
 /** Works out these months and saves them for everyone. */
 export function useCount(months: string[]) {
   const { people } = useSession(), { rules } = useRules(), monday = thisMonday(), key = months.join(), open = useOpenTasks(true), done = useDoneSince(`${months[0]}-01`), leave = useLeave('all'), busy = useRef(false);
-  const checks = useLive<Checks>(`checks:all:${key}`, () => query(collection(db, 'checks'), where('month', 'in', months))), asks = useLive<Ask>('asks:open', openAsks), from = [open, done, leave, checks, asks], ready = !!rules && from.every((x) => !x.loading && !x.error);
+  // Private tasks count too, from their dates alone.
+  const ownOpen = useLive<Dates>('dates:open', () => query(collection(db, 'dates'), where('status', 'in', OPEN))), ownDone = useLive<Dates>(`dates:done:${key}`, () => query(collection(db, 'dates'), where('completedAt', '>=', new Date(`${months[0]}-01T00:00`))));
+  const checks = useLive<Checks>(`checks:all:${key}`, () => query(collection(db, 'checks'), where('month', 'in', months))), asks = useLive<Ask>('asks:open', openAsks), from = [open, done, ownOpen, ownDone, leave, checks, asks], ready = !!rules && from.every((x) => !x.loading && !x.error);
   useEffect(() => {
     if (!ready || busy.current) return; busy.current = true;
-    const tasks = [...done.data, ...open.data.filter((t) => t.status !== 'done')], team = people.filter((p) => p.role !== 'management' && p.active);
+    const own = new Map([...ownDone.data, ...ownOpen.data].map((d) => [d.id, { ...d, assigneeId: d.personId, title: 'Private task' } as unknown as Task])), tasks = [...done.data, ...open.data.filter((t) => t.status !== 'done'), ...own.values()], team = people.filter((p) => p.role !== 'management' && p.active);
     void (async () => {
       for (const m of key.split(',')) {
         const rows = team.map((person) => { const own = (x: { personId: string }) => x.personId === person.id; return { person, r: scoreOf({ tasks: tasks.filter((t) => t.assigneeId === person.id), checked: checks.data.filter(own).flatMap((c) => Object.keys(c.days)), leave: leave.data.filter(own), asks: asks.data.filter(own) }, rules!, m, monday) }; });
         await publish(db, m, { ...publicBoard(rows), winners: champions(rows, rules!.least), week: monday, final: monday >= settlesOn(m) }, rows);
       }
     })().catch((e) => console.error(e));
-  }, [ready, key, monday, rules, people, open.data, done.data, leave.data, checks.data, asks.data]);
+  }, [ready, key, monday, rules, people, open.data, done.data, ownOpen.data, ownDone.data, leave.data, checks.data, asks.data]);
 }
 export const doneToday = (c: Checks[]) => c.some((x) => x.days[today()]);

@@ -74,6 +74,8 @@ export function Dialog({ title, onClose, children, wide, side }: { title: string
   const mine = (e: SyntheticEvent) => (e.target as HTMLElement).closest('dialog') === ref.current;
   const shown = problems.filter((p) => p.id >= since.current);
   return <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${side ? ' side-panel' : ''}`} aria-labelledby={id} onCancel={(e) => { if (!mine(e)) return; e.preventDefault(); onClose(); }}
+    // A browser may close a dialog without asking first. The page has to know, or the button that opens it does nothing.
+    onClose={(e) => { if (mine(e) && !ref.current!.open) onClose(); }}
     onSubmit={(e) => { if (mine(e)) setTimeout(() => ref.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus(), 30); }}>
     <header><h2 id={id}>{title}</h2><button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><X size={20} /></button></header>
     {shown.length > 0 && <p className="problem in-dialog" role="alert">{shown[shown.length - 1].text}</p>}{children}</dialog>;

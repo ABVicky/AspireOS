@@ -41,9 +41,8 @@ function MeetingDialog({ p, old, onClose }: { p: Project; old: Meeting | null; o
     e.preventDefault(); setTried(true); if (bad.day || bad.notes || steps.some(wrong)) return;
     const v = { ...f, client: f.client.trim(), notes: f.notes.trim(), decided: f.decided.trim(), steps: steps.map((s) => ({ ...s, t: s.t.trim() })) };
     // The notes are saved first. If a task then fails, its step stays and can be turned into a task later.
-    const r = await act(() => saveMeeting(db, me, p, old, v), makes.length ? undefined : 'Notes saved'); if (!r.ok) return;
-    if (makes.length) await act(async () => { let m = r.value; for (const s of makes) m = await stepToTask(db, me, p, m, s.id, find(s.a)!, s.d); }, `Notes saved, ${makes.length} ${makes.length === 1 ? 'task' : 'tasks'} added`);
-    onClose();
+    let saved = false; const r = await act(async () => { let m = await saveMeeting(db, me, p, old, v); saved = true; for (const s of makes) m = await stepToTask(db, me, p, m, s.id, find(s.a)!, s.d); }, makes.length ? `Notes saved, ${makes.length} ${makes.length === 1 ? 'task' : 'tasks'} added` : 'Notes saved');
+    if (r.ok || saved) onClose();
   };
   if (sure && old) return <Confirm title="Delete these notes?" text="They will be removed for everyone. Tasks made from them stay. This cannot be undone." action="Delete notes" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteMeeting(db, me, p, old), 'Notes deleted')).ok) onClose(); }} />;
   return <Dialog title={old ? 'Edit meeting notes' : 'Add meeting notes'} wide onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote />

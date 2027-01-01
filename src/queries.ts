@@ -35,7 +35,18 @@ function useWork(key: string | null, who: QueryFieldFilterConstraint[], months: 
   const open = useLive<Task>(key && `${key}:open`, () => query(tasks(), ...who, OPEN_ONLY)), done = useLive<Task>(key && `${key}:done:${day}`, () => query(tasks(), ...who, doneSince(day)));
   return useMemo(() => ({ data: [...new Map([...done.data, ...open.data].map((t) => [taskKey(t), t])).values()].sort((x, y) => x.dueDate.localeCompare(y.dueDate)), loading: open.loading || done.loading, error: open.error || done.error }), [open, done]);
 }
-export function useTasksOf(personId: string | null, months = RECENT, on?: string) {
+/** The signed-in person's private tasks. Nobody else can load these. */
+function useOwn(on: boolean, months: number, day = today()): Live<Task> {
+  const { me } = useSession(), { list } = useProjects(), from = `${addMonths(day.slice(0, 7), -months)}-01`, own = () => collection(db, 'users', me.id, 'own');
+  const open = useLive<Task>(on ? `own:${me.id}:open` : null, () => query(own(), OPEN_ONLY)), done = useLive<Task>(on ? `own:${me.id}:done:${from}` : null, () => query(own(), doneSince(from)));
+  return useMemo(() => ({ data: [...done.data, ...open.data].map((t) => ({ ...t, own: true, projectName: list.find((p) => p.id === t.projectId)?.name ?? t.projectName })), loading: open.loading || done.loading, error: open.error || done.error }), [open, done, list]);
+}
+/** Someone's tasks, with the private ones when it is your own list. */
+export function useTasksOf(personId: string | null, months = RECENT, on?: string): Live<Task> {
+  const { me } = useSession(), own = useOwn(personId === me.id, months, on), rest = useTasksFor(personId, months, on);
+  return useMemo(() => personId !== me.id ? rest : { data: [...new Map([...rest.data, ...own.data].map((t) => [taskKey(t), t])).values()].sort((x, y) => x.dueDate.localeCompare(y.dueDate)), loading: rest.loading || own.loading, error: rest.error || own.error }, [personId, me.id, rest, own]);
+}
+function useTasksFor(personId: string | null, months: number, on?: string) {
   const { me } = useSession(); const direct = personId === me.id || me.role === 'management';
   return useWork(personId && `tasks:${personId}:${direct ? 'all' : me.id}`, [...(direct ? [] : [where('assigneeManagerIds', 'array-contains', me.id)]), where('assigneeId', '==', personId)], months, on);
 }

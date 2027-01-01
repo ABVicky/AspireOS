@@ -64,7 +64,7 @@ function Fireworks() {
 
 const INK = '#1d1518', SKIN = '#e8ad80', HAIR = '#17131a';
 /** The founder as a classic hand-drawn cartoon: bold outlines, flat colours and big round eyes, with his own swept hair, thick brows, beard, grey suit and navy tie. The classes are the joints that move. */
-const Boy = ({ onPress }: { onPress: () => void }) => <svg onClick={onPress} viewBox="0 0 240 440" fill="none" aria-hidden="true">
+const Boy = () => <svg viewBox="0 0 240 440" fill="none" aria-hidden="true">
   <ellipse cx="120" cy="431" rx="70" ry="6" fill="#1c0812" opacity=".16" />
   <g className="legs"><g className="leg-b" style={{ transformOrigin: '138px 316px' }}><path d="M138 316V364" stroke={INK} strokeWidth="29" strokeLinecap="round" /><path d="M138 316V364" stroke="#5f667c" strokeWidth="23" strokeLinecap="round" /><g className="shin" style={{ transformOrigin: '138px 364px' }}><path d="M138 364V402" stroke={INK} strokeWidth="27" strokeLinecap="round" /><path d="M138 364V402" stroke="#5f667c" strokeWidth="21" strokeLinecap="round" /><circle cx="138" cy="364" r="10.5" fill="#5f667c" /><path d="M138 354V364" stroke="#5f667c" strokeWidth="19" /><g className="shoe" style={{ transformOrigin: '138px 418px' }}><path d="M126 406H151C158 412 158 426 152 431H106C94 430 96 414 110 412 118 411 123 410 126 406Z" fill="#7a4528" stroke={INK} strokeWidth="3.5" strokeLinejoin="round" /><path d="M101 425H155" stroke={INK} strokeWidth="2.5" /></g></g></g><g className="leg-a" style={{ transformOrigin: '103px 316px' }}><path d="M103 316V364" stroke={INK} strokeWidth="29" strokeLinecap="round" /><path d="M103 316V364" stroke="#5f667c" strokeWidth="23" strokeLinecap="round" /><g className="shin" style={{ transformOrigin: '103px 364px' }}><path d="M103 364V402" stroke={INK} strokeWidth="27" strokeLinecap="round" /><path d="M103 364V402" stroke="#5f667c" strokeWidth="21" strokeLinecap="round" /><circle cx="103" cy="364" r="10.5" fill="#5f667c" /><path d="M103 354V364" stroke="#5f667c" strokeWidth="19" /><g className="shoe" style={{ transformOrigin: '103px 418px' }}><path d="M91 406H116C123 412 123 426 117 431H71C59 430 61 414 75 412 83 411 88 410 91 406Z" fill="#7a4528" stroke={INK} strokeWidth="3.5" strokeLinejoin="round" /><path d="M66 425H120" stroke={INK} strokeWidth="2.5" /></g></g></g></g>
   <g className="top"><g className="arm-a" style={{ transformOrigin: '66px 222px' }}><path d="M66 222V256" stroke={INK} strokeWidth="27" strokeLinecap="round" /><path d="M66 222V256" stroke="#8f96ab" strokeWidth="21" strokeLinecap="round" /><g className="fore" style={{ transformOrigin: '66px 256px' }}><path d="M60 304 57 319M67 306V323M74 303 78 317M75 296 85 303" stroke={INK} strokeWidth="13" strokeLinecap="round" /><circle cx="66" cy="297" r="13" fill={SKIN} stroke={INK} strokeWidth="3.5" /><path d="M60 304 57 319M67 306V323M74 303 78 317M75 296 85 303" stroke={SKIN} strokeWidth="7" strokeLinecap="round" /><path d="M66 256V274" stroke={INK} strokeWidth="26" strokeLinecap="round" /><path d="M66 256V274" stroke="#8f96ab" strokeWidth="20" strokeLinecap="round" /><circle cx="66" cy="256" r="10" fill="#8f96ab" /><path d="M66 247V256" stroke="#8f96ab" strokeWidth="18" /><rect x="54" y="280" width="24" height="8" rx="3" fill="#fff" stroke={INK} strokeWidth="3" /></g></g>
@@ -113,7 +113,7 @@ function Wisher({ words, name, onGone }: { words: string; name: string; onGone: 
       play(one('.top'), [{ transform: 'translateY(3px) rotate(-1.2deg)' }, { transform: 'translateY(-4px)', offset: .5 }, { transform: 'translateY(3px) rotate(1.2deg)' }], { duration: STEP, iterations: steps, direction: 'alternate', easing: 'ease-in-out' });
       return play(boy, [{ transform: from }, { transform: till }], { duration: walkFor, easing });
     };
-    const off = `translateX(${far}px)`, seen = [{ opacity: 0 }, { opacity: 1 }]; let stay = 7000;
+    const off = `translateX(${far}px)`, seen = [{ visibility: 'hidden', opacity: 0 }, { visibility: 'visible', opacity: 1 }]; let stay = 7000;
     if (still) { play(el, seen, { duration: 200 }); to('.arm-b', -52, 0, 0); to('.arm-b .fore', -112, 0, 0); play(one('.leg-b .shoe'), [{ transform: 'scaleX(-1)' }], { duration: 0 }); } else {
       walk('linear', off, 'none'); stay += walkFor;
       for (const c of ['.leg-a', '.leg-b', '.leg-a .shin', '.leg-b .shin', '.arm-a']) to(c, 0, walkFor); play(one('.top'), [{ transform: 'none' }], { fill: 'forwards', delay: walkFor, duration: 260 });
@@ -121,7 +121,7 @@ function Wisher({ words, name, onGone }: { words: string; name: string; onGone: 
       to('.arm-b', -52, walkFor + 60, 380); to('.arm-b .fore', -98, walkFor + 60, 380);
       play(one('.arm-b .fore'), turn([0, -98], [1, -132]), { fill: 'forwards', delay: walkFor + 440, duration: 300, iterations: 14, direction: 'alternate', easing: 'ease-in-out' });
       play(one('.head'), turn([0, 0], [1, 3.5]), { fill: 'forwards', delay: walkFor + 300, duration: 900, iterations: 6, direction: 'alternate', easing: 'ease-in-out' });
-      play(say, [{ opacity: 0, transform: 'scale(.6) translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: walkFor + 200, easing: 'cubic-bezier(.34, 1.4, .64, 1)' });
+      play(say, [{ visibility: 'hidden', opacity: 0, transform: 'scale(.6) translateY(14px)' }, { visibility: 'visible', opacity: 1, transform: 'none' }], { duration: 380, delay: walkFor + 200, easing: 'cubic-bezier(.34, 1.4, .64, 1)' });
       play(one('.mouth'), [{ transform: 'scaleY(.45)' }, { transform: 'none' }], { fill: 'none', delay: walkFor + 300, duration: 150, iterations: 14, direction: 'alternate', easing: 'ease-in-out' });
       play(one('.lids'), [{ opacity: 0 }, { opacity: 0, offset: .93 }, { opacity: 1, offset: .95 }, { opacity: 1, offset: .98 }, { opacity: 0 }], { duration: 2300, iterations: Infinity });
     }
@@ -132,5 +132,5 @@ function Wisher({ words, name, onGone }: { words: string; name: string; onGone: 
     };
     const t = setTimeout(() => leave.current(), stay); return () => { clearTimeout(t); all.forEach((a) => a.cancel()); };
   }, []);
-  return <div ref={box} className="ny-boy"><div className="ny-say"><p role="status">{words}, <b>{name}!</b></p><button type="button" aria-label="Close the New Year wish" onClick={() => leave.current()}><X size={16} aria-hidden="true" /></button></div><Boy onPress={() => leave.current()} /></div>;
+  return <div ref={box} className="ny-boy"><div className="ny-say"><p role="status">{words}, <b>{name}!</b></p><button type="button" aria-label="Close the New Year wish" onClick={() => leave.current()}><X size={16} aria-hidden="true" /></button></div><Boy /></div>;
 }

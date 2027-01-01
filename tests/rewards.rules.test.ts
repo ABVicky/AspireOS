@@ -16,7 +16,7 @@ const person = (id: string) => get<Person>('users', id), project = () => get<Pro
 const india = (n = 0) => new Date(Date.now() + 330 * 6e4 + n * 864e5).toISOString().slice(0, 10), TODAY = india(), MONTH = TODAY.slice(0, 7);
 const f = { title: 'Do it', details: '', dueDate: '2029-12-01', priority: 'normal' as const, kind: '', platform: '' };
 const rules: RewardRules = { ...USUAL_RULES, start: TODAY, checksFrom: TODAY, team: ['fatima'] };
-const add = async (who: string, to: string, kind = '') => data.addTask(as(who), await person(who), await project(), { ...f, kind, assigneeId: to }, await person(to));
+const add = async (who: string, to: string, kind = '') => data.addTask(as(who), await person(who), await project(), { ...f, kind, assigneeId: to }, await person(to), [], undefined, true);
 const move = async (who: string, t: Task, s: Task['status'], o = {}) => data.setTaskStatus(as(who), await person(who), t, s, '', o);
 beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-rewards', firestore: { host: '127.0.0.1', port: Number(process.env.DB_PORT ?? 8080), rules: readFileSync('firestore.rules', 'utf8') } }); });
 beforeEach(async () => {

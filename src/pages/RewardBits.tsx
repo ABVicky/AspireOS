@@ -19,7 +19,7 @@ export function DailyCheck() {
   const checks = useMyChecks(on, day.slice(0, 7)), leave = useLeave(on ? 'me' : null), asks = useMyAsks(on), work = useTasksOf(on ? me.id : null); const [why, setWhy] = useState<Record<string, string>>({}); const [tried, setTried] = useState(false);
   if (!on || checks.loading || leave.loading || asks.loading || work.loading || !isWorkday(day, rules, leave.data) || doneToday(checks.data)) return null;
   const open = work.data.filter((t) => ['todo', 'doing', 'changes'].includes(t.status)); if (!open.length) return null;
-  const late = open.filter((t) => t.dueDate < day && !asks.data.some((a) => a.status === 'open' && a.taskKey === taskKey(t))), short = (t: Task) => (why[taskKey(t)] ?? '').trim().length < 3;
+  const late = open.filter((t) => !t.own && t.dueDate < day && !asks.data.some((a) => a.status === 'open' && a.taskKey === taskKey(t))), short = (t: Task) => (why[taskKey(t)] ?? '').trim().length < 3;
   const save = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (late.some(short)) return; await act(() => checkIn(db, me, day, open.length, late.slice(0, 30).map((t) => `${t.title}: ${why[taskKey(t)].trim()}`.slice(0, 300))), 'Daily update saved'); };
   return <Panel id="daily" title="Your daily update"><form className={`daily${late.length ? '' : ' plain'}`} onSubmit={save} noValidate>
     <p>{late.length ? `You have ${some(open.length, 'open task')}. Say what is holding up the late ${late.length === 1 ? 'one' : 'ones'}, or ask for a new date.` : `You have ${some(open.length, 'open task')}. ${open.length === 1 ? 'Is its stage right?' : 'Is the stage of each one right?'}`}</p>
@@ -28,7 +28,7 @@ export function DailyCheck() {
 }
 /** Asks for a later due date. While it waits for an answer, the deadline is not held against the person. */
 export function MoreTime({ t }: { t: Task }) {
-  const { me } = useSession(), { rules } = useRules(), { list } = useProjects(), { act, busy } = useAct(), [open, setOpen] = useState(false), can = !!rules && t.assigneeId === me.id && me.role !== 'management' && t.status !== 'done' && t.status !== 'review', asks = useMyAsks(can); if (!can || asks.loading) return null;
+  const { me } = useSession(), { rules } = useRules(), { list } = useProjects(), { act, busy } = useAct(), [open, setOpen] = useState(false), can = !!rules && !t.own && t.assigneeId === me.id && me.role !== 'management' && t.status !== 'done' && t.status !== 'review', asks = useMyAsks(can); if (!can || asks.loading) return null;
   const p = list.find((x) => x.id === t.projectId), a = asks.data.find((x) => x.status === 'open' && x.taskKey === taskKey(t));
   if (a) return <span className="asked"><CalendarClock size={16} aria-hidden="true" />Asked for {dayText(a.want)}<button type="button" className="text-btn" disabled={busy} onClick={() => act(() => dropAsk(db, a), 'Request taken back')}>Take back</button></span>;
   return <><Btn small className="more-time" onClick={() => setOpen(true)}><CalendarClock size={15} aria-hidden="true" />Ask for more time</Btn>{open && createPortal(<TimeDialog t={t} p={p} onClose={() => setOpen(false)} />, document.body)}</>;

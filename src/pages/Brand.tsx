@@ -58,10 +58,10 @@ export function BrandPage() {
       if (old) { await editBrand(db, me, old, f, c); return old.id; }
       const made = await addBrand(db, me, f, c, who[0]);
       for (const x of who.slice(1)) await assign(db, me, { id: made, name: f.name }, x, true).catch(() => missed.push(x.name));
+      say(missed.length ? `${f.name} is added, but ${names(missed)} could not be. Try again with "Add a manager".` : `${f.name} is with ${names(who.map((x) => x.name))}`, missed.length > 0);
       return made;
     }, old ? 'Changes saved' : undefined);
-    if (r.ok && !old) say(missed.length ? `${f.name} is added, but ${names(missed)} could not be. Try again with "Add a manager".` : `${f.name} is with ${names(who.map((x) => x.name))}`, missed.length > 0);
-    if (r.ok) go(`/projects/${r.value}`);
+    if (r.ok) go(r.late && !old ? '/projects' : `/projects/${r.value ?? old!.id}`);
   };
   const chips = (k: 'services' | 'platforms', label: string, all: string[]) => <fieldset className="field" aria-invalid={k === 'services' && !!e(k) || undefined} tabIndex={-1}><legend className={k === 'services' ? 'must' : undefined}>{label}{k === 'services' && <span className="sr"> (mandatory)</span>}{k === 'platforms' && <span className="soft"> (optional)</span>}</legend><div className="chips">{all.map((s) => <label key={s} className={d[k].includes(s) ? 'chip on' : 'chip'}><input type="checkbox" checked={d[k].includes(s)} onChange={() => {
     const l = d[k].includes(s) ? d[k].filter((x) => x !== s) : [...d[k], s];
