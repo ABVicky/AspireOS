@@ -1,4 +1,4 @@
-import { Award, ChartNoAxesColumn, FolderKanban, History, House, Inbox, ListChecks, Menu, Search, Send, Settings, Users } from 'lucide-react';
+import { Award, ChartNoAxesColumn, FolderKanban, History, House, Inbox, ListChecks, Menu, PanelLeftClose, PanelLeftOpen, Search, Send, Settings, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { BRAND, inReview, lastHere, roleText, taskRights, toFinish, today } from './lib';
@@ -8,7 +8,8 @@ import { useFresh } from './pwa';
 import { SearchDialog } from './pages/Search';
 import { TaskPanel } from './pages/TaskPanel';
 import { RequestPopup, RequestsPage } from './pages/Requests';
-import { Slide, comeIn } from './motion';
+import { Boundary, LeaveGuard, MissingFile } from './leave';
+import { Slide, comeIn, useSlim } from './motion';
 import { Brands, useLoadProjects, useTasksOf } from './queries';
 import { hideOwn, moveManagers } from './data';
 import { db } from './firebase';
@@ -21,9 +22,10 @@ export const Logo = () => <span className="logo"><img src="/orbit.svg" width={63
 
 // Home loads first. The other pages follow quietly, so opening one is instant.
 const load = { activity: () => import('./pages/Activity'), brand: () => import('./pages/Brand'), dashboard: () => import('./pages/Dashboard'), people: () => import('./pages/People'), posts: () => import('./pages/Posts'), rewards: () => import('./pages/Rewards'), projects: () => import('./pages/Projects'), settings: () => import('./pages/Settings'), tasks: () => import('./pages/Workspace') };
-const page = <K extends string>(get: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => get().then((m) => ({ default: m[name] })));
+const page = <K extends string>(get: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => get().then((m) => ({ default: m[name] }), (e) => { throw new MissingFile(e); }));
 const ActivityPage = page(load.activity, 'ActivityPage'), BrandPage = page(load.brand, 'BrandPage'), DashboardPage = page(load.dashboard, 'DashboardPage'), PeoplePage = page(load.people, 'PeoplePage'), PersonPage = page(load.people, 'PersonPage'), PostsPage = page(load.posts, 'PostsPage'), ProjectPage = page(load.projects, 'ProjectPage'), ProjectsPage = page(load.projects, 'ProjectsPage'), RewardsPage = page(load.rewards, 'RewardsPage'), SettingsPage = page(load.settings, 'SettingsPage'), WorkspacePage = page(load.tasks, 'WorkspacePage');
 
+const KEYS = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K';
 const ORDER = ['', 'tasks', 'posts', 'projects', 'dashboard', 'rewards', 'requests', 'people', 'activity', 'settings'];
 /** Which side a page comes from: its place in the menu, or deeper and back within the same part of the app. */
 const way = (from: string, to: string) => { const a = from.split('/').slice(1), b = to.split('/').slice(1); return a[0] === b[0] ? Math.sign(b.length - a.length) : Math.sign(ORDER.indexOf(b[0]) - ORDER.indexOf(a[0])); };
@@ -48,7 +50,9 @@ function Shell() {
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); setSearch(true); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
   const fresh = useFresh(); const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
-  const brands = useLoadProjects(), { list } = brands; const mineBrands = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 7);
+  const brands = useLoadProjects(), { list } = brands; const live = list.filter((p) => p.stage === 'active').sort((a, b) => a.name.localeCompare(b.name)), recent = useRecent(me.id, pathname), many = live.length > SIDE;
+  // The brands opened last, then the ones that changed last. Shown by name, so they do not jump about when one is pressed.
+  const mineBrands = many ? [...recent.flatMap((id) => live.filter((p) => p.id === id)), ...list.filter((p) => p.stage === 'active')].filter((p, i, l) => l.indexOf(p) === i).slice(0, SIDE - 1).sort((a, b) => a.name.localeCompare(b.name)) : live, brandsTitle = many ? 'Recent brands' : me.role === 'management' ? 'Open brands' : 'Your brands';
   const mine = useTasksOf(me.id); const due = mine.data.filter((t) => toFinish(t) && t.dueDate <= today()).length; useNewTasks(mine, list); useReviews(list); const waiting = list.reduce((n, p) => n + (p.ownerIds.includes(me.id) ? inReview(p).length : 0), 0);
   // Hidden from everyone else until management starts it.
   const rewards = !!useRules().rules || me.role === 'management', uncounted = useDue(); const { people } = useSession(), older = me.role === 'management' && people.some((p) => 'managerId' in p);
@@ -69,35 +73,45 @@ function Shell() {
     ...(me.role === 'management' ? [] : [{ to: '/requests', label: 'Requests', icon: Inbox, count: incoming.length }]),
     { to: '/people', label: 'People', icon: Users }, ...(me.role === 'employee' ? [] : [{ to: '/activity', label: 'Activity', icon: History }]),
   ];
+  const [slim, flip] = useSlim(), flipText = slim ? 'Expand the side bar' : 'Collapse the side bar';
   // A phone has room for four pages and a menu with the rest.
   const FIRST = 4, rest = links.slice(FIRST), inRest = !links.slice(0, FIRST).some((l) => l.to === '/' ? pathname === '/' : pathname.startsWith(l.to)); useEffect(() => setMenu(false), [pathname]);
-  return <Brands value={brands}><div className="shell">
+  return <Brands value={brands}><div className={slim ? 'shell slim' : 'shell'}>
     <a className="skip" href="#main">Skip to content</a>
     <header className="navbar"><Link to="/" className="brand" aria-label={`${BRAND} home`}><Logo /></Link>
       <Link to={`/people/${me.id}`} className="profile" title="Your profile and dashboard"><span><b>{me.name}</b><span>{me.jobTitle || roleText[me.role]}</span></span><Avatar id={me.id} name={me.name} dept={me.departmentId} /></Link></header>
-    <aside className={pathname === '/' ? 'side at-home' : 'side'}><button type="button" className="search" aria-keyshortcuts="Meta+K Control+K" onClick={() => setSearch(true)}><Search size={18} aria-hidden="true" />Search<kbd aria-hidden="true">{/Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
-      <Slide as="nav" className="menu" aria-label="Main">{links.map(({ to, label, short, icon: I, count, say }: { to: string; label: string; short?: string; icon: typeof House; count?: number; say?: string }, i) => <NavLink key={to} to={to} end={to === '/'} data-rest={i >= FIRST || undefined}><I size={20} aria-hidden="true" /><span className="long">{label}</span><span className="brief">{short ?? label}</span>{!!count && <span key={count} className="count pop" aria-label={`${count} ${say ?? 'waiting'}`}>{count}</span>}</NavLink>)}<button type="button" className={inRest ? 'menu-tab active' : 'menu-tab'} aria-haspopup="dialog" onClick={() => setMenu(true)}><Menu size={20} aria-hidden="true" />Menu{incoming.length > 0 && <span key={incoming.length} className="count pop" aria-label={`${incoming.length} waiting`}>{incoming.length}</span>}</button></Slide>
-      {mineBrands.length > 0 && <nav className="pinned" aria-label="Open brands"><h2>{me.role === 'management' ? 'Open brands' : 'Your brands'}</h2>{mineBrands.map((p) => <NavLink key={p.id} to={`/projects/${p.id}`}><BrandMark id={p.id} name={p.name} v={part(p)} size="s" /><span>{p.name}</span></NavLink>)}</nav>}
+    <aside className="side"><button type="button" className="search side-search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title={`Search (${KEYS})`} onClick={() => setSearch(true)}><Search size={18} aria-hidden="true" /><span>Search</span><kbd aria-hidden="true">{KEYS}</kbd></button><div className="side-list"><Slide as="nav" className="menu" aria-label="Main">{links.map(({ to, label, short, icon: I, count, say }: { to: string; label: string; short?: string; icon: typeof House; count?: number; say?: string }, i) => <NavLink key={to} to={to} end={to === '/'} data-rest={i >= FIRST || undefined}><I size={20} aria-hidden="true" /><span className="long">{label}</span><span className="brief">{short ?? label}</span>{!!count && <span key={count} className="count pop" aria-label={`${count} ${say ?? 'waiting'}`}>{count}</span>}</NavLink>)}<button type="button" className={inRest ? 'menu-tab active' : 'menu-tab'} aria-haspopup="dialog" onClick={() => setMenu(true)}><Menu size={20} aria-hidden="true" />Menu{incoming.length > 0 && <span key={incoming.length} className="count pop" aria-label={`${incoming.length} waiting`}>{incoming.length}</span>}</button></Slide>
+      {mineBrands.length > 0 && <nav className="pinned" aria-label={brandsTitle}><h2>{brandsTitle}</h2>{mineBrands.map((p) => <NavLink key={p.id} to={`/projects/${p.id}`} title={p.name}><BrandMark id={p.id} name={p.name} v={part(p)} size="s" /><span>{p.name}</span></NavLink>)}{many && <Link to="/projects" title={`See all ${live.length} brands`}><FolderKanban size={18} aria-hidden="true" /><span>See all {live.length}</span></Link>}</nav>}</div>
+      <button type="button" className="icon-btn side-flip" aria-expanded={!slim} aria-label={flipText} title={flipText} onClick={flip}>{slim ? <PanelLeftOpen size={20} aria-hidden="true" /> : <PanelLeftClose size={20} aria-hidden="true" />}</button>
       <NavLink to="/settings" className="gear" aria-label="Settings" title="Settings"><Settings size={20} aria-hidden="true" /><span>Settings</span></NavLink>
     </aside>
     <main id="main" tabIndex={-1}>
       {fresh && online && <p className="offline fresh no-print" role="status"><span>A new version of Orbit is ready.</span><button type="button" onClick={() => location.reload()}>Refresh now</button></p>}
       {!online && <p className="offline" role="alert">You are offline. You can look around, but changes will not save until you reconnect.</p>}
-      <div className="route" ref={route}><Suspense fallback={<Skeleton />}><Routes>
+      <div className="route" ref={route}><Boundary at={pathname}><Suspense fallback={<Skeleton />}><Routes>
         <Route path="/" element={<Home />} /><Route path="/projects" element={<ProjectsPage />} /><Route path="/projects/new" element={<BrandPage />} />
         <Route path="/projects/:id" element={<ProjectPage />} /><Route path="/projects/:id/edit" element={<BrandPage />} />
         <Route path="/tasks" element={<WorkspacePage />} /><Route path="/dashboard" element={<DashboardPage />} /><Route path="/rewards" element={<RewardsPage />} /><Route path="/posts" element={<PostsPage />} /><Route path="/requests" element={<RequestsPage />} /><Route path="/people" element={<PeoplePage />} /><Route path="/people/:id" element={<PersonPage />} />
-        <Route path="/settings" element={<SettingsPage />} /><Route path="/activity" element={<ActivityPage />} /><Route path="*" element={<Empty action={<Link className="btn plain" to="/">Go to Home</Link>}>This page does not exist.</Empty>} />
-      </Routes></Suspense></div>
+        <Route path="/settings" element={<SettingsPage />} /><Route path="/activity" element={<ActivityPage />} /><Route path="*" element={<Empty title="This page does not exist" action={<Link className="btn plain" to="/">Go to Home</Link>}>The link may be old or mistyped.</Empty>} />
+      </Routes></Suspense></Boundary></div>
     </main>
     {menu && <Dialog title="Menu" onClose={() => setMenu(false)}><nav className="body menu-sheet" aria-label="More pages">
       <button type="button" className="search" onClick={() => { setMenu(false); setSearch(true); }}><Search size={18} aria-hidden="true" />Search</button>
       <ul>{[...rest, { to: '/settings', label: 'Settings', icon: Settings, count: 0 }].map(({ to, label, icon: I, count }: { to: string; label: string; icon: typeof House; count?: number }) => <li key={to}><NavLink to={to} onClick={() => setMenu(false)}><I size={21} aria-hidden="true" />{label}{!!count && <span className="count">{count}<span className="sr"> waiting</span></span>}</NavLink></li>)}</ul>
-      {mineBrands.length > 0 && <><h3>{me.role === 'management' ? 'Open brands' : 'Your brands'}</h3><ul>{mineBrands.map((p) => <li key={p.id}><NavLink to={`/projects/${p.id}`} onClick={() => setMenu(false)}><BrandMark id={p.id} name={p.name} size="s" />{p.name}</NavLink></li>)}</ul></>}</nav></Dialog>}
+      {mineBrands.length > 0 && <><h3>{brandsTitle}</h3><ul>{mineBrands.map((p) => <li key={p.id}><NavLink to={`/projects/${p.id}`} onClick={() => setMenu(false)}><BrandMark id={p.id} name={p.name} size="s" />{p.name}</NavLink></li>)}{many && <li><Link to="/projects" onClick={() => setMenu(false)}><FolderKanban size={21} aria-hidden="true" />See all {live.length}</Link></li>}</ul></>}</nav></Dialog>}
     {search && <SearchDialog pages={[...links, { to: '/settings', label: 'Settings', icon: Settings }]} onClose={() => setSearch(false)} />}
     {older ? <MoveManagers /> : uncounted.length > 0 && <Count key={uncounted.join()} months={uncounted} />}{!brands.loading && !brands.error && <HideOwn list={list} />}<TaskPanel />
-    <RequestPopup />
+    <RequestPopup /><LeaveGuard />
   </div></Brands>;
+}
+/** How many lines the brands take in the side bar, with "See all" as the last one. */
+const SIDE = 7;
+/** The brands this person opened last, newest first. Kept on this device. */
+function useRecent(me: string, pathname: string) {
+  const key = `recent-brands:${me}`, at = pathname.match(/^\/projects\/([^/]+)/)?.[1]; const [l, setL] = useState<string[]>(() => { try { const x: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(x) ? x : []; } catch { return []; } });
+  useEffect(() => { if (at && at !== 'new') setL((x) => [at, ...x.filter((y) => y !== at)].slice(0, 12)); }, [at]);
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(l)); } catch { /* Nothing to remember. */ } }, [key, l]);
+  return l;
 }
 /** Once, after the change from one manager to several: gives everyone's older records the new form. */
 function MoveManagers() { const { people } = useSession(), began = useRef(false); useEffect(() => { if (began.current) return; began.current = true; moveManagers(db, people).catch((e) => console.error(e)); }, [people]); return null; }

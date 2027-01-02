@@ -6,7 +6,7 @@ import { db } from '../firebase';
 import { ago, dayText, goodDay, today, COMPANY } from '../lib';
 import { useAct, useLive, useSession } from '../state';
 import type { Meeting, MeetingFields, NextStep, Project, Task } from '../types';
-import { Avatar, Btn, Confirm, Dialog, Empty, Field, FormEnd, MustNote, Problem, Skeleton } from '../ui';
+import { Avatar, Btn, CancelBtn, Confirm, Dialog, Empty, Field, FormEnd, MustNote, Problem, Skeleton } from '../ui';
 import { StatusTag, TaskLink } from './Tasks';
 
 const longDay = (s: string) => new Date(`${s}T12:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -37,6 +37,7 @@ function MeetingDialog({ p, old, onClose }: { p: Project; old: Meeting | null; o
   const wrong = (s: NextStep) => s.task || !(s.t.trim() || s.a || s.d) ? '' : s.t.trim().length < 2 ? 'Say what needs doing.' : !!s.a !== !!s.d ? 'Choose both a person and a date, or leave both empty.' : s.d && !goodDay(s.d) ? 'Choose a date.' : '';
   const bad = { day: !goodDay(f.day) ? 'Choose a date.' : f.day > today() ? 'Choose today or an earlier day.' : '', notes: f.notes.trim().length < 2 ? 'Write what you talked about.' : '' };
   const makes = steps.filter((s) => !s.task && s.a && s.d);
+  const [began] = useState(() => JSON.stringify(f));
   const save = async (e: FormEvent) => {
     e.preventDefault(); setTried(true); if (bad.day || bad.notes || steps.some(wrong)) return;
     const v = { ...f, client: f.client.trim(), notes: f.notes.trim(), decided: f.decided.trim(), steps: steps.map((s) => ({ ...s, t: s.t.trim() })) };
@@ -45,7 +46,7 @@ function MeetingDialog({ p, old, onClose }: { p: Project; old: Meeting | null; o
     if (r.ok || saved) onClose();
   };
   if (sure && old) return <Confirm title="Delete these notes?" text="They will be removed for everyone. Tasks made from them stay. This cannot be undone." action="Delete notes" danger busy={busy} onClose={() => setSure(false)} onYes={async () => { if ((await act(() => deleteMeeting(db, me, p, old), 'Notes deleted')).ok) onClose(); }} />;
-  return <Dialog title={old ? 'Edit meeting notes' : 'Add meeting notes'} wide onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote />
+  return <Dialog title={old ? 'Edit meeting notes' : 'Add meeting notes'} wide exact dirty={JSON.stringify(f) !== began} onClose={onClose}><form onSubmit={save} noValidate><div className="body"><MustNote />
     <div className="pair"><Field must label="Date" error={tried ? bad.day : ''}>{(a) => <input {...a} type="date" max={today()} value={f.day} onChange={(e) => set({ ...f, day: e.target.value })} />}</Field><Field label="Who came from the client" optional>{(a) => <input {...a} maxLength={300} value={f.client} onChange={(e) => set({ ...f, client: e.target.value })} />}</Field></div>
     <fieldset className="field"><legend>Who was there from the team</legend><div className="chips">{staff.map((i) => <label key={i} className={`chip${f.team.includes(i) ? ' on' : ''}`}><input type="checkbox" checked={f.team.includes(i)} onChange={() => set({ ...f, team: f.team.includes(i) ? f.team.filter((x) => x !== i) : [...f.team, i] })} />{find(i)?.name}</label>)}</div></fieldset>
     <Field must label="What did you discuss?" error={tried ? bad.notes : ''}>{(a) => <textarea {...a} data-autofocus rows={4} maxLength={5000} value={f.notes} onChange={(e) => set({ ...f, notes: e.target.value })} />}</Field>
@@ -54,7 +55,7 @@ function MeetingDialog({ p, old, onClose }: { p: Project; old: Meeting | null; o
       <select aria-label={`Who does step ${i + 1}`} disabled={!!s.task} value={s.a} onChange={(e) => change(s.id, { a: e.target.value })}><option value="">Nobody yet</option>{[...new Set([...staff, ...(s.a ? [s.a] : [])])].map((x) => <option key={x} value={x}>{find(x)?.name ?? p.members[x]?.name}</option>)}</select><input type="date" aria-label={`Date for step ${i + 1}`} disabled={!!s.task} max="2099-12-31" value={s.d} onChange={(e) => change(s.id, { d: e.target.value })} />
       <button type="button" className="icon-btn" aria-label={`Remove step ${i + 1}`} title="Remove" onClick={() => set({ ...f, steps: f.steps.filter((x) => x.id !== s.id) })}><X size={18} /></button>{tried && wrong(s) && <p className="hint error">{wrong(s)}</p>}</div>)}
       {f.steps.length < 20 && <Btn small look="quiet" className="add-step" onClick={() => set({ ...f, steps: [...f.steps, newStep()] })}><Plus size={16} aria-hidden="true" />Add a step</Btn>}</fieldset></div>
-    <footer>{old && (me.role === 'management' || p.ownerIds.includes(me.id) || old.authorId === me.id) && <Btn look="quiet" className="push danger-text" onClick={() => setSure(true)}>Delete</Btn>}<Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{busy ? 'Saving' : 'Save notes'}</Btn></footer></form></Dialog>;
+    <footer>{old && (me.role === 'management' || p.ownerIds.includes(me.id) || old.authorId === me.id) && <Btn look="quiet" className="push danger-text" onClick={() => setSure(true)}>Delete</Btn>}<CancelBtn onClose={onClose} /><Btn type="submit" look="main" disabled={busy}>{busy ? 'Saving' : 'Save notes'}</Btn></footer></form></Dialog>;
 }
 function StepDialog({ p, m, s, onClose }: { p: Project; m: Meeting; s: NextStep; onClose: () => void }) {
   const { me, find } = useSession(); const { act, busy } = useAct(); const [who, setWho] = useState(s.a); const [due, setDue] = useState(s.d); const [tried, setTried] = useState(false);

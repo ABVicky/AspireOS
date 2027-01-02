@@ -3,7 +3,7 @@ import { useState, type CSSProperties, type PointerEvent, type ReactNode } from 
 import { Link, useSearchParams } from 'react-router-dom';
 import { AGENCY, brandOf, dayText, monthName, OPEN, statusText, today, taskKey } from '../lib';
 import { Slide, usePhone } from '../motion';
-import { before, count, daysFrom, finishedIn, finishedOn, groups, heading, lines, margin, middle, monthsTo, move, onTime, pace, pieces, rate, shift, spanOf, timing, type By, type Count, type Line, type Span } from '../review';
+import { before, count, daysFrom, ENOUGH, enough, finishedIn, finishedOn, groups, heading, lines, margin, middle, monthsTo, move, ofDue, onTime, pace, pieces, rate, shift, spanOf, timing, type By, type Count, type Line, type Span } from '../review';
 import { HALF_YEAR, useDoneSince, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
 import { useSession } from '../state';
 import type { Person, Project, Task } from '../types';
@@ -58,6 +58,8 @@ export function Dashboard({ p, group, tasks, canOpen, brands: listed, loading }:
   const was = tasks.some((t) => finishedOn(t) && finishedOn(t) < s.from) && !(by === 'day' && running) ? count(tasks, prev) : null;
   const last = by === 'day' ? 'the day before' : by === 'week' ? 'the week before' : monthName(move('month', on, -1).slice(0, 7)), than = running && by !== 'day' ? `by this point last ${by}` : last;
   const change = !was ? '' : was.done === x.done ? `Same as ${than}` : `${Math.abs(x.done - was.done)} ${x.done > was.done ? 'more' : 'fewer'} than ${than}`;
+  // Work due in a period and work finished in it are different counts, so each tile names its period.
+  const when = by === 'month' ? `in ${name}` : running ? by === 'day' ? 'today' : 'this week' : `that ${by}`;
   const left = x.due - x.dueDone, parts = pieces(by, on), usual = middle(done.map(margin)), before_ = was && rate(was);
   const bars = parts.map((c): Bar => ({ span: c, x: count(tasks, c), top: by === 'month' ? `${+c.from.slice(8)}${c.to === c.from ? '' : `-${+c.to.slice(8)}`}` : local(c.from, { weekday: 'short' }), full: by === 'month' ? range(c) : local(c.from, { weekday: 'long', day: 'numeric', month: 'long' }), on: by === 'day' && c.from === on }));
   const steps = <Panel title={by === 'month' ? 'Week by week' : by === 'week' ? 'Day by day' : `The week of ${range(spanOf('week', on))}`} side={<Key />}><Columns key={`${by}${parts[0].from}`} bars={bars} head={by === 'month' ? 'Week' : 'Day'} pick={(d) => go(by === 'month' ? 'week' : 'day', d)} /></Panel>;
@@ -65,9 +67,9 @@ export function Dashboard({ p, group, tasks, canOpen, brands: listed, loading }:
       <Stepper what={by} name={name} back={() => go(by, move(by, on, -1))} next={() => go(by, move(by, on, 1))} last={s.to >= today()} />
       {!running && <Btn small onClick={() => go(by, today())}>{by === 'day' ? 'Today' : `This ${by}`}</Btn>}</div>
     {loading ? <Loading /> : <><ul className="tiles six" key={`${by} ${on}`}>
-      <Tile label="Tasks finished" value={x.done} note={change || (running ? 'So far' : '')} />
+      <Tile label={`Finished ${when}`} value={x.done} note={change || (running ? 'So far' : '')} />
       <Tile label="Finished on time" value={x.done ? `${rate(x)}%` : '-'} note={x.done ? `${x.onTime} of ${x.done}${before_ === null ? ', by the due date' : `. It was ${before_}% ${running ? `last ${by}` : 'before'}`}` : running ? 'Nothing finished yet' : 'Nothing was finished'} />
-      <Tile label={by === 'day' ? 'Due this day' : `Due this ${by}`} value={x.due ? <>{x.dueDone}<small> of {x.due}</small></> : 0} note={!x.due ? 'Nothing was due' : left ? `${left} still to finish` : 'All finished'} />
+      <Tile label={`Due ${when}`} value={ofDue(x)} note={!x.due ? 'Nothing was due' : left ? `finished, ${left} still to do` : 'All finished'} />
       <Tile label="Usually ready" value={usual === null ? '-' : usual === 0 ? 'On the day' : <>{Math.abs(usual)}<small> {Math.abs(usual) === 1 ? 'day' : 'days'} {usual < 0 ? 'early' : 'late'}</small></>} note={usual === null ? 'Nothing finished yet' : usual === 0 ? 'Most work is ready when it is due' : 'Compared with the due date'} />
       <Tile label="Open now" value={open.length} note={late.length ? <span className="late-text">{late.length} late</span> : open.length ? 'None are late' : 'Nothing to do'} />
       {group ? <Tile label="People who finished work" value={<>{new Set(done.map((t) => t.assigneeId)).size}<small> of {group.length}</small></>} note={brands.length ? `For ${some(brands.filter(([b]) => b !== AGENCY).length, 'brand')}` : 'None yet'} />
@@ -92,9 +94,9 @@ interface Bar { span: Span; x: Count; top: string; full: string; on?: boolean }
 function Columns({ bars, pick, head, due }: { bars: Bar[]; pick: (day: string) => void; head: string; due?: boolean }) {
   const size = (x: Count) => due ? x.due : x.done, good = (x: Count) => due ? x.dueDone : x.onTime, words = (x: Count) => due ? x.due ? `${x.dueDone} of ${x.due} finished` : 'Nothing was due' : inWords(x);
   const max = Math.max(1, ...bars.map((b) => size(b.x)));
-  return <><ul className="columns">{bars.map((b) => { const n = size(b.x), g = good(b.x); return <li key={b.span.from}><button type="button" className={b.on ? 'on' : ''} aria-current={b.on ? 'date' : undefined} disabled={b.span.from > today()} aria-label={`${b.full}: ${words(b.x)}`} onClick={() => pick(b.span.from)}>
-      <span className="col-tip" aria-hidden="true"><b>{b.full}</b>{words(b.x)}</span>
-      <span className="col-area" aria-hidden="true"><b>{(due ? g : n) || ''}</b><span className="col-stack" style={{ '--h': n / max } as CSSProperties}>{n > g && <i className={due ? 'k-rest' : 'k-late'} style={{ flexGrow: n - g }} />}{g > 0 && <i className="k-done" style={{ flexGrow: g }} />}</span></span><span className="col-name" aria-hidden="true">{b.top}</span></button></li>; })}</ul>
+  return <><ul className="columns">{bars.map((b) => { const n = size(b.x), g = good(b.x); const top = due ? g : n; return <li key={b.span.from}><button type="button" className={b.on ? 'on' : ''} aria-current={b.on ? 'date' : undefined} disabled={b.span.from > today()} aria-label={`${top ? `${top} ` : ''}${b.top}, ${b.full}: ${words(b.x)}`} onClick={() => pick(b.span.from)}>
+      <span className="col-area" aria-hidden="true"><b>{top || ''}</b><span className="col-stack" style={{ '--h': n / max } as CSSProperties}>{n > g && <i className={due ? 'k-rest' : 'k-late'} style={{ flexGrow: n - g }} />}{g > 0 && <i className="k-done" style={{ flexGrow: g }} />}</span></span>{' '}<span className="col-name" aria-hidden="true">{b.top}</span>{' '}
+      <span className="col-tip" aria-hidden="true"><b>{b.full}</b> {words(b.x)}</span></button></li>; })}</ul>
     <Numbers heads={due ? [head, 'Due', 'Finished', 'Not finished'] : [head, 'Finished', 'On time', 'Late', 'Due']} rows={bars.map((b) => [b.full, ...(due ? [b.x.due, b.x.dueDone, b.x.due - b.x.dueDone] : [b.x.done, b.x.onTime, b.x.late, b.x.due])])} /></>;
 }
 const Numbers = ({ heads, rows }: { heads: string[]; rows: (string | number)[][] }) => <details className="numbers"><summary>See the numbers</summary><table><thead><tr>{heads.map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead><tbody>{rows.map(([a, ...r]) => <tr key={a}><th scope="row">{a}</th>{r.map((n, i) => <td key={i}>{n}</td>)}</tr>)}</tbody></table></details>;
@@ -103,12 +105,14 @@ const Numbers = ({ heads, rows }: { heads: string[]; rows: (string | number)[][]
 function Review({ by, tasks, on, s, x, done, change, brands, bars, left, running, who, pick, listed }: { by: By; tasks: Task[]; on: string; s: Span; x: Count; done: Task[]; change: string; brands: [string, number][]; bars: Bar[]; left: number; running: boolean; who: string; pick: (day: string) => void; listed?: Project[] }) {
   const month = by === 'month', when = month ? `in ${monthName(on.slice(0, 7))}` : running ? 'this week' : 'that week', best = [...bars].sort((a, b) => b.x.done - a.x.done)[0], late = done.filter((t) => !onTime(t)), you = who === 'You', top = groups(done, kindOf).find(([k]) => k !== OTHER)?.[0], forWhom = brands[0]?.[0] === AGENCY ? 'the agency itself' : brands[0]?.[0];
   const days = late.length ? Math.round(late.reduce((n, t) => n + Math.max(1, daysFrom(t.dueDate, finishedOn(t))), 0) / late.length) : 0; type Said = [LucideIcon, string, string];
+  const where = brands.length === 1 ? `All of it was for ${forWhom}.` : brands[0]?.[1] * 2 > x.done ? `Most of it was for ${forWhom}.` : `Shared across ${some(brands.filter(([b]) => b !== AGENCY).length, 'brand')}.`, part = month ? 'week' : 'day', over = month || !running, spread = enough(x.done, bars.map((b) => b.x));
   const say: Said[] = !x.done ? [[TrendingUp, `Nothing finished ${when}${running ? ' yet' : ''}.`, left ? `${some(left, 'task')} due ${when} ${left === 1 ? 'is' : 'are'} still open.` : '']] : [
     [TrendingUp, `${who} finished ${some(x.done, 'task')}.`, change && `${change}.`],
     [CircleCheckBig, late.length ? `${x.onTime} of ${x.done} were on time.` : x.done === 1 ? 'It was on time.' : 'Everything was on time.', late.length ? `Late work was finished about ${some(days, 'day')} after its due date.` : ''],
-    [Star, top ? `Top type of work: ${top}.` : 'No type was set on this work.', brands.length === 1 ? `All of it was for ${forWhom}.` : brands[0][1] * 2 > x.done ? `Most of it was for ${forWhom}.` : `Shared across ${some(brands.filter(([b]) => b !== AGENCY).length, 'brand')}.`],
+    [Star, !enough(x.done) ? where : top ? `Top type of work: ${top}.` : 'No type was set on this work.', enough(x.done) ? where : ''],
     // Two weeks can tie, and then neither was the best.
-    ...((month || !running) && bars.filter((b) => b.x.done === best.x.done).length === 1 ? [[CalendarCheck, month ? `The best week was ${range(best.span)}.` : `The best day was ${local(best.span.from, { weekday: 'long' })}.`, `${some(best.x.done, 'task')} finished.`] as Said] : []),
+    ...(over && spread && bars.filter((b) => b.x.done === best.x.done).length === 1 ? [[CalendarCheck, month ? `The best week was ${range(best.span)}.` : `The best day was ${local(best.span.from, { weekday: 'long' })}.`, `${some(best.x.done, 'task')} finished.`] as Said] : []),
+    ...(!enough(x.done) ? [[CalendarCheck, 'Not enough data yet.', `The ${over ? `best ${part} and the top type of work show` : 'top type of work shows'} after ${ENOUGH.tasks} finished tasks.`] as Said] : over && !spread ? [[CalendarCheck, 'Not enough data yet.', `The best ${part} shows once work is finished in ${ENOUGH.parts} different ${part}s.`] as Said] : []),
     ...(left ? [[Clock, `${some(left, 'task')} due ${when} ${left === 1 ? 'is' : 'are'} still open.`, running ? `The ${by} ends on ${dayText(s.to)}.` : `${you ? 'Finish' : 'They should be finished'} or ${you ? 'move them' : 'moved'} to a new date.`] as Said] : [])];
   const due = month && !!listed, spans = month ? monthsTo(on) : Array.from({ length: 6 }, (_, i) => spanOf('week', move('week', on, i - 5)));
   const all = due ? listed.flatMap((p) => Object.values(p.tasks)) : [];
@@ -121,11 +125,11 @@ const Says = ({ list }: { list: [LucideIcon, string, string][] }) => <ul classNa
 /** What the numbers point to: things someone can still act on. */
 function Look({ by, tasks, open, late, done, x, s, group }: { by: By; tasks: Task[]; open: Task[]; late: Task[]; done: Task[]; x: Count; s: Span; group?: Person[] }) {
   const { find } = useSession(); const l: [LucideIcon, string, string][] = []; const nameOfId = (id: string) => find(id)?.name ?? tasks.find((t) => t.assigneeId === id)?.assigneeName ?? 'Someone';
-  const end = by === 'month' ? heading(x.done, s) : null; if (end) l.push([Gauge, `At this pace, about ${some(end, 'task')} by ${dayText(s.to)}.`, `${x.due} ${x.due === 1 ? 'is' : 'are'} due this month.`]);
+  const end = by === 'month' && enough(x.done) ? heading(x.done, s) : null; if (end) l.push([Gauge, `At this pace, about ${some(end, 'task')} by ${dayText(s.to)}.`, `${x.due} ${x.due === 1 ? 'is' : 'are'} due this month.`]);
   if (late.length) { const n = Math.max(...late.map((t) => daysFrom(t.dueDate, today()))), top = groups(late, brandOf)[0]; l.push([TriangleAlert, `${some(late.length, 'task')} ${late.length === 1 ? 'is' : 'are'} late now.`, late.length === 1 ? `It is ${some(n, 'day')} late, for ${top[0]}.` : `The oldest is ${some(n, 'day')} late.${top[1] > 1 ? ` ${top[1]} are for ${top[0]}.` : ''}`]); }
   const wait = open.filter((t) => t.status === 'review'); if (wait.length) { const n = Math.max(0, ...wait.map((t) => t.sentAt ? Math.floor((Date.now() - t.sentAt.toMillis()) / 864e5) : 0)); l.push([Eye, `${some(wait.length, 'task')} ${wait.length === 1 ? 'is' : 'are'} waiting for review.`, n ? `The longest has waited ${some(n, 'day')}.` : 'Sent in the last day.']); }
   // Three finished tasks is the least that says anything about a kind of work.
-  const weak = lines(done, kindOf, s, s).filter((r) => r.key !== OTHER && r.x.done > 2 && rate(r.x)! < 80).sort((a, b) => rate(a.x)! - rate(b.x)!)[0]; if (weak) l.push([Clock, `${weak.key} work runs late most often.`, `${weak.x.late} of ${weak.x.done} ${weak.x.late === 1 ? 'was' : 'were'} late.`]);
+  const weak = enough(done.length) && lines(done, kindOf, s, s).filter((r) => r.key !== OTHER && r.x.done > 2 && rate(r.x)! < 80).sort((a, b) => rate(a.x)! - rate(b.x)!)[0]; if (weak) l.push([Clock, `${weak.key} work runs late most often.`, `${weak.x.late} of ${weak.x.done} ${weak.x.late === 1 ? 'was' : 'were'} late.`]);
   const days = groups(open.filter((t) => t.dueDate > today() && t.dueDate <= shift(today(), 13)), (t) => t.dueDate); if (days.length > 1 && days[0][1] > 2 && days[0][1] > days[1][1]) l.push([CalendarClock, `${local(days[0][0], { weekday: 'long', day: 'numeric', month: 'short' })} is the busiest day ahead.`, `${days[0][1]} tasks are due.`]);
   if (group && group.length > 1 && open.length > 3) {
     const [id, n] = groups(open, (t) => t.assigneeId)[0]; if (n > 2 && n > 1.5 * open.length / group.length) l.push([Users, `${nameOfId(id)} has the most open work.`, `${n} of ${open.length} open tasks.`]);
@@ -156,11 +160,11 @@ function Timing({ done }: { done: Task[] }) {
 }
 function Weekdays({ done }: { done: Task[] }) {
   const l = Array.from({ length: 7 }, (_, i): [string, number, string] => { const n = done.filter((t) => (new Date(`${finishedOn(t)}T12:00`).getDay() + 6) % 7 === i).length; return [local(shift('2026-12-21', i), { weekday: 'long' }), n, 'k-dark']; });
-  return <Bars title="Finished by weekday" none={!done.length} rows={l.filter((r, i) => i < 5 || r[1])} />;
+  return <Bars title="Finished by weekday" none={!enough(done.length)} say={done.length ? `Not enough data yet. This shows after ${ENOUGH.tasks} finished tasks.` : undefined} rows={l.filter((r, i) => i < 5 || r[1])} />;
 }
-function Bars({ title, rows, none, foot }: { title: string; rows: [string, number, string][]; none?: boolean; foot?: ReactNode }) {
+function Bars({ title, rows, none, say = 'Nothing finished yet.', foot }: { title: string; rows: [string, number, string][]; none?: boolean; say?: string; foot?: ReactNode }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
-  return <Panel title={title}>{none ? <Empty>Nothing finished yet.</Empty> : <ul className="split tight">{rows.map(([k, n, c]) => <li key={k}><span className="lead"><span className="split-name"><span>{k}</span><b>{n}</b></span><span className={`bar ${c}`} aria-hidden="true"><i style={fill(n / max)} /></span></span></li>)}</ul>}{foot}</Panel>;
+  return <Panel title={title}>{none ? <Empty>{say}</Empty> : <ul className="split tight">{rows.map(([k, n, c]) => <li key={k}><span className="lead"><span className="split-name"><span>{k}</span><b>{n}</b></span><span className={`bar ${c}`} aria-hidden="true"><i style={fill(n / max)} /></span></span></li>)}</ul>}{foot}</Panel>;
 }
 /** Open work due on each of the coming days. */
 function Ahead({ open }: { open: Task[] }) {

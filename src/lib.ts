@@ -1,5 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Older, Person, Priority, Project, Stage, Status, Step, Task } from './types';
+import type { Older, Person, Priority, Project, Status, Step, Task } from './types';
 import { needsCheck, outputsIn, POSTS, type Output } from './work';
 /** The name shown in the app. Change it here only. */
 /** The app's name. */
@@ -37,10 +37,9 @@ export function ago(t: Timestamp | null | undefined) {
   if (m < 10080) return `${Math.floor(m / 1440)} days ago`;
   return t.toDate().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
-export const stageText: Record<Stage, string> = { active: 'On track', completed: 'Completed' };
 /** The taskboard, in order. */
 export const STATUSES: Status[] = ['todo', 'doing', 'changes', 'review', 'done'];
-export const statusText: Record<Status, string> = { todo: 'To do', doing: 'In progress', changes: 'In changes', review: 'Under review', done: 'Completed' };
+export const statusText: Record<Status, string> = { todo: 'To do', doing: 'In progress', changes: 'Changes requested', review: 'Under review', done: 'Completed' };
 export const OPEN = STATUSES.filter((s) => s !== 'done');
 /** Still on this person's own plate: not finished, and not with someone else for review. */
 export const toFinish = (t: Task) => t.status !== 'done' && t.status !== 'review';
@@ -70,7 +69,7 @@ export const inReview = (p: Project) => p.stage === 'active' ? Object.entries(p.
 /** Who this person can give a task to. `p` is null for agency work. */
 export function canGiveTo(p: Project | null, me: Person, people: Person[]) {
   const boss = me.role === 'management';
-  const ok = people.filter((x) => x.active && (p ? p.memberIds.includes(x.id) && (boss || x.id === me.id || p.members[me.id]?.kind !== 'helper') : boss || x.id === me.id || x.managerIds.includes(me.id)));
+  const ok = people.filter((x) => x.active && (p ? p.memberIds.includes(x.id) && (boss || p.memberIds.includes(me.id)) : boss || x.id === me.id || x.managerIds.includes(me.id)));
   return ok.sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
 }
 /** Tasks without a brand are the agency's own work. */
@@ -96,20 +95,39 @@ export function monthOf(p: Project, m = thisMonth()): Made[] {
 export function sumMade(list: Made[]) {
   return list.reduce((n, x) => { const size = Math.max(x.want, x.planned); return { size: n.size + size, planned: n.planned + x.planned, done: n.done + x.done, left: n.left + size - x.planned }; }, { size: 0, planned: 0, done: 0, left: 0 });
 }
-export type Health = 'risk' | 'ok' | 'idle';
-export function health(p: Project): Health {
-  if (p.stage === 'completed') return 'idle';
-  return trouble(p) ? 'risk' : 'ok';
-}
 const lastDay = (m: string) => iso(new Date(+m.slice(0, 4), +m.slice(5), 0, 12));
-/** Why an active brand needs attention, in a few words. Empty when it is on track. */
-export function trouble(p: Project) {
-  if (progress(p).late) return 'Work is late';
-  const m = thisMonth(), x = sumMade(monthOf(p, m)); if (!x.size) return '';
-  if (!x.planned) return 'Nothing planned';
-  // Compare with how much of the month has passed since the brand joined, with some room.
-  const joined = p.createdAt ? iso(p.createdAt.toDate()) : today(), from = daysUntil(joined > `${m}-01` ? joined : `${m}-01`), length = daysUntil(lastDay(m)) - from + 1;
-  return x.done / x.size < -from / length - 0.25 ? 'Behind' : '';
+/** How a brand's month is going. Agreed with the user on 2 January 2027, with the numbers below. */
+export type Health = 'behind' | 'unplanned' | 'risk' | 'ok' | 'idle';
+export const healthText: Record<Health, string> = { behind: 'Behind', unplanned: 'Nothing planned', risk: 'At risk', ok: 'On track', idle: 'Completed' };
+/** Most urgent first. */
+const URGENCY: Health[] = ['behind', 'unplanned', 'risk', 'ok', 'idle'];
+/** Parts of the month's work: this far behind the calendar is Behind or At risk, and planning may be this much short of a week ahead. */
+const FAR = 0.25, NEAR = 0.1, AHEAD = 7, SLACK = 0.1;
+/** This many late pieces, when they are also this part of the month's work, is Behind. */
+const MANY = 3, MUCH = 0.1;
+const more = (a: number, b: number) => a - b > 1e-9;
+/** The rule itself. `gone` is the full days that have passed out of `length`, `tasks` is everything due this month, and the rest counts the month's work. */
+export function judge({ size, planned, done, tasks, late, gone, length }: { size: number; planned: number; done: number; tasks: number; late: number; gone: number; length: number }): { health: Health; why: string; gap: number } {
+  const gap = size ? gone / length - done / size : 0, slow = `${done} of ${size} done`, lates = `${late} late`;
+  const say = (health: Health, why = '') => ({ health, why, gap });
+  if (more(gap, FAR)) return say('behind', slow);
+  if (late >= MANY && !more(size * MUCH, late)) return say('behind', lates);
+  if (!tasks) return say('unplanned');
+  if (more(gap, NEAR)) return say('risk', slow);
+  if (late) return say('risk', lates);
+  if (size && more(Math.min(1, (gone + AHEAD) / length) - SLACK, planned / size)) return say('risk', `${planned} of ${size} planned`);
+  return say('ok');
+}
+/** How a brand is doing this month, and why in a few words. Work sent for review is not late. A brand that joined this month is measured from that day. */
+export function brandHealth(p: Project, on = today()) {
+  if (p.stage === 'completed') return { health: 'idle' as Health, why: '', gap: 0 };
+  const m = on.slice(0, 7), all = Object.values(p.tasks), joined = p.createdAt ? iso(p.createdAt.toDate()) : on, from = joined > on ? on : joined > `${m}-01` ? joined : `${m}-01`, day = (s: string) => +s.slice(8);
+  return judge({ ...sumMade(monthOf(p, m)), tasks: all.filter((t) => t.d.startsWith(m)).length, late: all.filter((t) => t.s !== 'done' && t.s !== 'review' && t.d < on).length, gone: day(on) - day(from), length: day(lastDay(m)) - day(from) + 1 });
+}
+export const needsCare = (p: Project) => !['ok', 'idle'].includes(brandHealth(p).health);
+/** The brands that need help soonest come first, and among those the ones furthest behind the calendar. */
+export function byUrgency(list: Project[], on = today()) {
+  return list.map((p) => ({ p, h: brandHealth(p, on) })).sort((a, b) => URGENCY.indexOf(a.h.health) - URGENCY.indexOf(b.h.health) || b.h.gap - a.h.gap || a.p.name.localeCompare(b.p.name)).map((x) => x.p);
 }
 /** The month a manager should plan next, or empty. In the last week of a month, that is the next one. */
 export function toPlan(p: Project) {
@@ -120,9 +138,12 @@ export const names = (list: string[]) => list.length < 3 ? list.join(' and ') : 
 export const ownerNames = (p: Project) => names(p.ownerIds.map((i) => p.members[i]?.name ?? 'Unknown'));
 /** Everyone this person reports to, also from the older form with one manager. */
 export const managersOf = (p: { managerIds?: string[] } & Older) => p.managerIds ?? (p.managerId ? [p.managerId] : []);
+/** Every department this person belongs to or manages, their own first. */
+export const deptsOf = (p: Pick<Person, 'departmentId' | 'alsoManages'>) => p.departmentId ? [p.departmentId, ...(p.alsoManages ?? [])] : [];
+export const inDept = (p: Person, id: string | null) => p.departmentId === id || !!id && deptsOf(p).includes(id);
 /** People who can be given a brand: managers, and people in departments without one. */
 export const canOwn = (x: Person, people: Person[]) => x.active && x.role !== 'management'
-  && (x.role === 'manager' || (!x.managerIds.length && !people.some((m) => m.active && m.role === 'manager' && m.departmentId === x.departmentId)));
+  && (x.role === 'manager' || (!x.managerIds.length && !people.some((m) => m.active && m.role === 'manager' && inDept(m, x.departmentId))));
 export function errorText(e: unknown) {
   const code = (e as { code?: string })?.code ?? '';
   if (code.includes('permission-denied')) return 'That was not allowed. Someone may have changed this at the same time. Reload the page and try again.';
@@ -131,7 +152,7 @@ export function errorText(e: unknown) {
   if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(code)) return 'That email and password do not match.';
   if (code.includes('email-already-in-use')) return 'This email already has an account. Sign in instead.';
   if (code.includes('weak-password')) return 'Use a longer password, at least 10 characters.';
-  if (code.includes('too-many-requests')) return 'Too many tries. Wait a few minutes, then try again.';
+  if (code.includes('too-many-requests')) return 'Too many attempts. Wait a few minutes, then try again.';
   console.error(e);
   return 'That did not save. Try again.';
 }

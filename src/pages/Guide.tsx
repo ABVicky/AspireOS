@@ -6,13 +6,13 @@ import { Btn, Dialog } from '../ui';
 
 const steps = (me: Person): [string, string][] => me.role === 'management' ? [
   ['Add a brand', 'Choose its services, its platforms and what it gets every month.'],
-  ['Choose its manager', 'They get the brand straight away and put their team on it.'],
-  ['Watch the month', 'Home shows every brand: what is done, what is planned and what is still missing.'],
+  ['Choose its manager', 'They get the brand immediately and put their team on it.'],
+  ['Watch the month', 'Home shows the brands that need attention. Brands, by month, shows what is done, planned and still missing for all of them.'],
   ['See what goes live', 'Posts lists what every brand publishes each day.'],
-  ['Give tasks', 'Open Tasks to see everyone\'s work and give a task to anyone.'],
+  ['Give tasks', 'Open Tasks to see everyone\'s work and give a task to anyone. Press Select tasks to change several at once.'],
 ] : me.role === 'manager' ? [
   ['Get a brand', 'When management gives you one, a pop-up tells you.'],
-  ['Choose your team', 'Add your own people straight away. Ask people from other teams to help.'],
+  ['Choose your team', 'Add your own people immediately. Ask people from other teams to help.'],
   ['Plan the month', 'Press "Plan the month" to share out the stories, reels, posts and campaigns.'],
   ['Review the work', 'Creative work comes to you first. Approve it, or ask for changes with a note.'],
   ['Meet and report', 'Each brand has meeting notes, and a monthly report made from the finished work.'],
@@ -28,10 +28,10 @@ function Steps() {
   const { me } = useSession();
   return <ol className="guide">{steps(me).map(([t, d], i) => <li key={t}><span className="num" aria-hidden="true">{i + 1}</span><div><b>{t}</b><p>{d}</p></div></li>)}</ol>;
 }
-export const GuideDialog = ({ onClose }: { onClose: () => void }) => <Dialog title="How it works" onClose={onClose} wide><div className="body"><Steps /></div><footer><Btn look="main" onClick={onClose}>Got it</Btn></footer></Dialog>;
+export const GuideDialog = ({ onClose }: { onClose: () => void }) => <Dialog title="How it works" onClose={onClose} wide><div className="body"><Steps /></div><footer><Btn look="main" onClick={onClose}>Close</Btn></footer></Dialog>;
 /** Shown on Home until the person closes it. */
 export function Welcome() {
   const { me } = useSession(); const key = `welcome:${me.id}`; const [open, setOpen] = useState(() => !localStorage.getItem(key));
   if (!open) return null;
-  return <section className="welcome" aria-label="How it works"><header><h2>New here? This is how it works</h2><button type="button" className="icon-btn" aria-label="Close this guide" onClick={() => { localStorage.setItem(key, '1'); setOpen(false); }}><X size={20} /></button></header><Steps /></section>;
+  return <section className="welcome" aria-label="How it works"><header><h2>Getting started</h2><button type="button" className="icon-btn" aria-label="Close this guide" onClick={() => { localStorage.setItem(key, '1'); setOpen(false); }}><X size={20} /></button></header><Steps /></section>;
 }

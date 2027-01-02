@@ -13,8 +13,8 @@ Open http://127.0.0.1:5173 and pick a sample person. Everything runs locally wit
 ## Check it
 
 - `npm run test:rules` checks who can see and do what. It starts its own database, so the demo can stay on.
-- `npm run test:screens` clicks through the whole app in Chrome, in under a minute: workflow, tasks, reviews, dashboards, Home, brands and plans, settings, phone view and motion. It starts its own database, so the demo can be on or off and is never slowed down or changed. To run only some, name them: `npm run test:screens -- tasks home`.
-- `npx vitest run tests/review.test.ts` checks the sums behind the dashboards.
+- `npm run test:screens` clicks through the whole app in Chrome, in under a minute: workflow, tasks, changing several tasks at once, reviews, dashboards, Home, brands and plans, settings, phone view and motion. It starts its own database, so the demo can be on or off and is never slowed down or changed. To run only some, name them: `npm run test:screens -- tasks home`.
+- `npx vitest run tests/review.test.ts tests/status.test.ts` checks the sums behind the dashboards, and when a brand is On track, At risk, Behind or has Nothing planned (`judge` in `src/lib.ts`).
 - `npm run build` checks the code and builds the site into `dist`.
 
 ## Change what the agency offers

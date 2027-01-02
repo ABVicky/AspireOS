@@ -125,3 +125,5 @@ export const PLANS: Record<string, PlanTask[]> = {
     ['Shoot the brand and its products', 'shoot', '', 6, 'social'], ['Edit the photos and clips', 'edit', '', 10, 'design'], ['Second shoot for reels', 'shoot', '', 16, 'social'], ['Edit the second set', 'edit', '', 20, 'design'],
   ],
 };
+/** The deliverables typed in for one brand, as types of work. */
+export const ownKinds = (p: { monthly?: Record<string, number> } | null) => outputsIn(Object.keys(p?.monthly ?? {})).map((o) => o.id).filter(isOwn);

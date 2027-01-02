@@ -26,7 +26,7 @@ try {
   await p.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = async () => { window.askedToInstall = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); });
   if (shots) await p.screenshot({ path: `${shots}/pwa-settings.png` }); await row.getByRole('button', { name: 'Install' }).click(); assert.equal(await p.evaluate(() => window.askedToInstall), true); await p.evaluate(() => dispatchEvent(new Event('appinstalled'))); await row.getByText('Orbit is installed on this device.').waitFor(); step('Settings has an Install button, and says so once it is installed');
 
-  await c.setOffline(true); await p.goto(`${U}/tasks`); await p.getByRole('heading', { name: 'You are offline' }).waitFor(); if (shots) await p.screenshot({ path: `${shots}/pwa-offline.png` }); assert.equal(await p.getByText("You don't have access yet").count(), 0); step('opened without internet, it says so and not "no access"');
+  await c.setOffline(true); await p.goto(`${U}/tasks`); await p.getByRole('heading', { name: 'You are offline' }).waitFor(); if (shots) await p.screenshot({ path: `${shots}/pwa-offline.png` }); assert.equal(await p.getByText("You do not have access yet").count(), 0); step('opened without internet, it says so and not "no access"');
   await c.setOffline(false); await p.locator('.shell').waitFor(); assert.equal(new URL(p.url()).pathname, '/tasks'); await p.locator('main h1').waitFor(); step('it carries on by itself, on the same page, when the internet is back');
 
   // A new version: the main file gets a new name, as it does in a real build.

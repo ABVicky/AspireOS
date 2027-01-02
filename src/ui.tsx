@@ -1,8 +1,9 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Package, Camera, CircleCheckBig, CircleDashed, CirclePlay, Clapperboard, Globe, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
+import { CalendarDays, CalendarX, ChevronLeft, ChevronRight, Package, Camera, CircleCheckBig, CircleDashed, CirclePlay, ClockAlert, Clapperboard, Globe, Image, Megaphone, Palette, SearchCheck, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { askDiscard, useDraft } from './draft';
 import { Glide } from './motion';
-import { BRAND, dueText, daysUntil, health, monthName, monthOf, ownerNames, progress, roleText, stageText, sumMade, thisMonth, trouble } from './lib';
+import { BRAND, brandHealth, dueText, daysUntil, healthText, monthName, monthOf, ownerNames, progress, roleText, sumMade, thisMonth, type Health } from './lib';
 import { useProjects } from './queries';
 import { isOwn } from './work';
 import { PhotoDialog } from './photo';
@@ -15,12 +16,13 @@ export function Face({ id, name, over, children }: { id: string; name: string; o
   const { find } = useSession(), [open, setOpen] = useState(false), small = find(id)?.photo; if (!small) return children;
   return <><button type="button" className={over ? 'face over' : 'face'} aria-label={`See ${name}'s picture`} title="See the picture" onClick={() => setOpen(true)}>{children}</button>{open && <PhotoDialog id={id} name={name} small={small} onClose={() => setOpen(false)} />}</>;
 }
+/** The letters shown when someone has no picture. */
+export const initials = (name: string) => { const w = name.split(/\s+/); return ((w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
 /** With `open`, pressing it shows the picture large. Leave it out inside a link or a button. */
 export function Avatar({ id, name, dept, size = 'm', open }: { id?: string; name: string; dept?: string | null; size?: 's' | 'm' | 'l' | 'xl'; open?: boolean }) {
   const { find } = useSession(); const photo = id && find(id)?.photo;
   if (photo) { const pic = <img className={`avatar ${size}`} src={photo} alt="" draggable={false} />; return open ? <Face id={id} name={name}>{pic}</Face> : pic; }
-  const w = name.split(/\s+/); const t = (w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '');
-  return <span className={`avatar ${size} hue-${HUES[dept ?? ''] ?? 'z'}`} aria-hidden="true">{t.toUpperCase()}</span>;
+  return <span className={`avatar ${size} hue-${HUES[dept ?? ''] ?? 'z'}`} aria-hidden="true">{initials(name)}</span>;
 }
 /** A brand's own mark: its logo, or its first letters. Finds the logo by `id`, or by name. With `v`, a line around it shows how much of the work is done. */
 export function BrandMark({ name, id, logo, v, size = 'm' }: { name: string; id?: string | null; logo?: string; v?: number; size?: 's' | 'm' | 'l' }) {
@@ -69,7 +71,14 @@ export function Field({ label, icon, hint, error, optional, must, children }: { 
     {children({ id, 'aria-describedby': note ? `${id}n` : undefined, 'aria-invalid': error ? true : undefined, 'aria-required': must || undefined })}
     {note && <p id={`${id}n`} className={error ? 'hint error' : 'hint'}>{note}</p>}</div>;
 }
-export function Dialog({ title, onClose, children, wide, side }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; side?: boolean }) {
+/** Closes the window around it, asking first if something was typed. For Cancel buttons. */
+const Leave = createContext<(() => void) | null>(null);
+export const CancelBtn = ({ onClose, children = 'Cancel' }: { onClose: () => void; children?: ReactNode }) => { const leave = useContext(Leave); return <Btn onClick={leave ?? onClose}>{children}</Btn>; };
+/** A window over the page. Changing any field in it counts as an edit, and closing then asks first. `dirty` adds edits made without a field.
+ * `exact`: only `dirty` counts, for windows that save as you go or know better. */
+export function Dialog({ title, onClose, children, wide, side, dirty = false, exact }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; side?: boolean; dirty?: boolean; exact?: boolean }) {
+  const [touched, setTouched] = useState(false), edited = dirty || !exact && touched, drop = useDraft(edited, 'window');
+  const leave = () => { if (edited) askDiscard((yes) => { if (yes) { drop(); onClose(); } }); else onClose(); };
   const ref = useRef<HTMLDialogElement>(null); const id = useId(); const problems = useProblems(); const since = useRef(Date.now());
   useEffect(() => {
     const d = ref.current!, opener = document.activeElement as HTMLElement | null;
@@ -80,15 +89,16 @@ export function Dialog({ title, onClose, children, wide, side }: { title: string
   // React passes "cancel" and "submit" up from a dialog opened inside this one, so check they are ours.
   const mine = (e: SyntheticEvent) => (e.target as HTMLElement).closest('dialog') === ref.current;
   const shown = problems.filter((p) => p.id >= since.current);
-  return <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${side ? ' side-panel' : ''}`} aria-labelledby={id} onCancel={(e) => { if (!mine(e)) return; e.preventDefault(); onClose(); }}
-    // A browser may close a dialog without asking first. The page has to know, or the button that opens it does nothing.
-    onClose={(e) => { if (mine(e) && !ref.current!.open) onClose(); }}
+  return <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${side ? ' side-panel' : ''}`} aria-labelledby={id} onCancel={(e) => { if (!mine(e) || !e.cancelable) return; e.preventDefault(); leave(); }}
+    // When Esc is pressed again and again, a browser closes the dialog whatever the page says. `onClose` then opens it again first and asks after, so the question is always on top.
+    onClose={(e) => { if (!mine(e) || ref.current!.open) return; if (edited) ref.current!.showModal(); leave(); }}
+    onChange={(e) => { const el = e.target as EventTarget as HTMLInputElement; if (!touched && mine(e) && el.type !== 'search') setTouched(true); }}
     onSubmit={(e) => { if (mine(e)) setTimeout(() => ref.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus(), 30); }}>
-    <header><h2 id={id}>{title}</h2><button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><X size={20} /></button></header>
-    {shown.length > 0 && <p className="problem in-dialog" role="alert">{shown[shown.length - 1].text}</p>}{children}</dialog>;
+    <header><h2 id={id}>{title}</h2><button type="button" className="icon-btn" aria-label="Close" onClick={leave}><X size={20} /></button></header>
+    {shown.length > 0 && <p className="problem in-dialog" role="alert">{shown[shown.length - 1].text}</p>}<Leave value={leave}>{children}</Leave></dialog>;
 }
-export function Confirm({ title, text, action, danger, busy, only, onYes, onClose }: { only?: boolean; title: string; text: ReactNode; action: string; danger?: boolean; busy?: boolean; onYes: () => void; onClose: () => void }) {
-  return <Dialog title={title} onClose={onClose}><div className="body"><p>{text}</p></div><footer>{!only && <Btn onClick={onClose}>Cancel</Btn>}<Btn look={danger ? 'danger' : 'main'} disabled={busy} onClick={onYes}>{action}</Btn></footer></Dialog>;
+export function Confirm({ title, text, action, danger, busy, only, no = 'Cancel', onYes, onClose }: { only?: boolean; no?: string; title: string; text: ReactNode; action: string; danger?: boolean; busy?: boolean; onYes: () => void; onClose: () => void }) {
+  return <Dialog title={title} onClose={onClose}><div className="body"><p>{text}</p></div><footer>{!only && <Btn onClick={onClose}>{no}</Btn>}<Btn look={danger ? 'danger' : 'main'} disabled={busy} onClick={onYes}>{action}</Btn></footer></Dialog>;
 }
 /** The page heading. Also names the browser tab, so each page is announced. */
 export function PageTitle({ children, name }: { children: string; name?: string }) {
@@ -98,7 +108,8 @@ export function PageTitle({ children, name }: { children: string; name?: string 
 export function Panel({ title, side, children, turn, id }: { title: string; side?: ReactNode; children: ReactNode; turn?: boolean; id?: string }) {
   return <section className={turn ? 'panel turn' : 'panel'} aria-label={title} id={id}><header><h2>{title}</h2>{side}</header>{children}</section>;
 }
-export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="empty"><p>{children}</p>{action}</div>;
+/** `title` is for a whole page with nothing on it: it becomes the page heading and the name of the browser tab. */
+export const Empty = ({ title, children, action }: { title?: string; children: ReactNode; action?: ReactNode }) => <div className="empty">{title && <PageTitle>{title}</PageTitle>}<p>{children}</p>{action}</div>;
 export const Loading = ({ label = 'Loading' }: { label?: string }) => <div className="loading" role="status"><span className="spin" aria-hidden="true" />{label}</div>;
 /** Card shapes shown while projects load, so the page does not jump. */
 export const Skeleton = ({ n = 3 }: { n?: number }) => <div role="status"><span className="sr">Loading</span><div className="cards" aria-hidden="true">{Array.from({ length: n }, (_, i) => <div key={i} className="skeleton"><i /><i /><i /><i /></div>)}</div></div>;
@@ -115,10 +126,11 @@ export function DueChip({ date }: { date: string }) {
   const n = daysUntil(date), [, word, rest] = dueText(date).replace(n < 200 ? / 20\d\d$/ : '', '').match(/^(Due )?(.*)$/)!;
   return <span className={`due chip-due${n < 0 ? ' late' : n <= 1 ? ' soon' : ''}`}><CalendarDays size={14} strokeWidth={2.3} aria-hidden="true" /><span>{word && <span className="sr">{word}</span>}{rest[0].toUpperCase() + rest.slice(1)}</span></span>;
 }
-export function StageTag({ p }: { p: Project }) {
-  const h = health(p);
-  const [c, t, I]: [string, string, LucideIcon] = h === 'risk' ? ['risk', trouble(p), TriangleAlert] : [p.stage, stageText[p.stage], p.stage === 'active' ? CirclePlay : CircleCheckBig];
-  return <span className={`tag ${c}`}><I size={15} strokeWidth={2.4} aria-hidden="true" />{t}</span>;
+const HEALTH: Record<Health, [string, LucideIcon]> = { behind: ['behind', TriangleAlert], unplanned: ['unplanned', CalendarX], risk: ['risk', ClockAlert], ok: ['active', CirclePlay], idle: ['completed', CircleCheckBig] };
+/** How a brand's month is going. `why` adds the reason beside it. */
+export function StageTag({ p, why }: { p: Project; why?: boolean }) {
+  const h = brandHealth(p), [c, I] = HEALTH[h.health];
+  return <><span className={`tag ${c}`} title={h.why || undefined}><I size={15} strokeWidth={2.4} aria-hidden="true" />{healthText[h.health]}</span>{why && h.why && <span className="soft">{h.why}</span>}</>;
 }
 /** How full a bar is, from 0 to 1. */
 export const fill = (part: number) => ({ '--v': Math.round(part * 100) }) as CSSProperties;
@@ -138,23 +150,23 @@ export function Faces({ p, max = 4 }: { p: Project; max?: number }) {
 }
 export function ProjectCards({ list }: { list: Project[] }) {
   return <Glide as="ul" className="cards">{list.map((p) => <li key={p.id} data-glide={p.id}><Link to={`/projects/${p.id}`} className="pcard">
-    <span className="pcard-top"><BrandMark id={p.id} name={p.name} v={part(p)} /><span className="pcard-name"><b>{p.name}</b><span className="soft">{p.services.join(', ')}</span></span></span>
+    <span className="pcard-top"><BrandMark id={p.id} name={p.name} v={part(p)} /><span className="pcard-name"><b>{p.name}</b><span className="soft pcard-services" title={p.services.join(', ')}><span>{p.services.slice(0, 2).join(', ')}</span>{p.services.length > 2 && <span>+{p.services.length - 2}<span className="sr"> more</span></span>}</span></span></span>
     <span className="pcard-state"><StageTag p={p} /></span>
     <MonthLine p={p} /><span className="pcard-end"><span className="soft">{ownerNames(p)}</span><Faces p={p} /></span></Link></li>)}</Glide>;
 }
 /** Searchable staff list used wherever someone has to be chosen. */
 /** Chooses one person. With a list as `value`, chooses several, and pressing someone again takes them off. */
 export function PeoplePicker({ people, value, onChange, note, focus = true }: { focus?: boolean; people: Person[]; value: string | string[]; onChange: (id: string) => void; note?: (p: Person) => string }) {
-  const { deptName } = useSession(); const [q, setQ] = useState(''); const name = useId(); const many = Array.isArray(value), on = (id: string) => (many ? value.includes(id) : value === id);
-  const list = useMemo(() => { const s = q.trim().toLowerCase(); return people.filter((p) => !s || `${p.name} ${p.jobTitle} ${deptName(p.departmentId)}`.toLowerCase().includes(s)); }, [people, q, deptName]);
+  const { deptsName } = useSession(); const [q, setQ] = useState(''); const name = useId(); const many = Array.isArray(value), on = (id: string) => (many ? value.includes(id) : value === id);
+  const list = useMemo(() => { const s = q.trim().toLowerCase(); return people.filter((p) => !s || `${p.name} ${p.jobTitle} ${deptsName(p)}`.toLowerCase().includes(s)); }, [people, q, deptsName]);
   return <fieldset className="picker"><legend className={focus ? 'label must' : 'sr'}>{many ? 'Choose one or more people' : 'Choose a person'}</legend>
     <input type="search" data-autofocus={focus || undefined} aria-label="Search people" placeholder="Search by name, job or department" value={q} onChange={(e) => setQ(e.target.value)} />
     <div className="options">{list.map((p) => <label key={p.id} className={on(p.id) ? 'on' : ''}><input type={many ? 'checkbox' : 'radio'} name={name} checked={on(p.id)} onChange={() => onChange(p.id)} />
-      <Avatar id={p.id} name={p.name} dept={p.departmentId} size="s" /><span className="lead"><b>{p.name}</b><span className="soft">{p.jobTitle || roleText[p.role]}, {deptName(p.departmentId)}</span></span>{note && <span className="soft end">{note(p)}</span>}</label>)}
+      <Avatar id={p.id} name={p.name} dept={p.departmentId} size="s" /><span className="lead"><b>{p.name}</b><span className="soft">{p.jobTitle || roleText[p.role]}, {deptsName(p)}</span></span>{note && <span className="soft end">{note(p)}</span>}</label>)}
       {!list.length && <p className="soft pad">{people.length ? 'Nobody matches that search.' : 'There is nobody left to ask.'}</p>}</div>{many && <p className="hint" role="status">{value.length ? `Chosen: ${value.map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(', ')}` : 'Nobody chosen yet.'}</p>}</fieldset>;
 }
 /** The end of a form in a dialog. `children` says what saving does. */
-export const FormEnd = ({ onClose, off, children }: { onClose: () => void; off?: boolean; children: ReactNode }) => <footer><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={off}>{children}</Btn></footer>;
+export const FormEnd = ({ onClose, off, children }: { onClose: () => void; off?: boolean; children: ReactNode }) => <footer><CancelBtn onClose={onClose} /><Btn type="submit" look="main" disabled={off}>{children}</Btn></footer>;
 /** The name of a month or day, with arrows to the one before and after. */
 export const Stepper = ({ what, name, back, next, last }: { what: string; name: string; back: () => void; next: () => void; last?: boolean }) => <div className="month-name"><button type="button" className="icon-btn" aria-label={`Previous ${what}`} onClick={back}><ChevronLeft size={20} /></button><h2 aria-live="polite">{name}</h2><button type="button" className="icon-btn" aria-label={`Next ${what}`} disabled={last} onClick={next}><ChevronRight size={20} /></button></div>;
 /** How much someone or something has open, and how much of it is late. */

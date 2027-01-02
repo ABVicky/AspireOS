@@ -6,7 +6,8 @@ export type Status = 'todo' | 'doing' | 'changes' | 'review' | 'done';
 export type Priority = 'urgent' | 'high' | 'normal' | 'low';
 /** One line of a task's checklist. */
 export interface Step { id: string; t: string; d: boolean }
-export interface PersonFields { name: string; email: string; role: Role; departmentId: string | null; managerIds: string[]; jobTitle: string; active: boolean }
+/** `alsoManages`: other departments a manager heads, besides their own. Only saved when there are any. It gives no access: that comes from who reports to them. */
+export interface PersonFields { name: string; email: string; role: Role; departmentId: string | null; managerIds: string[]; jobTitle: string; active: boolean; alsoManages?: string[] }
 /** People used to have one manager, saved as `managerId`. */
 export interface Older { managerId?: string | null }
 export interface Person extends PersonFields, Older { id: string; photo?: string }

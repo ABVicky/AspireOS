@@ -38,8 +38,8 @@ export function SignIn() {
     } finally { setBusy(false); flow.busy = false; }
   };
   const lock = (e: KeyboardEvent) => setCaps(e.getModifierState?.('CapsLock') ?? false);
-  return <div className="gate"><div className="gate-side"><Flow /><Logo /><p><span>Every brand,</span> <span>all in one place.</span></p></div>
-    <main className="gate-main"><section className="gate-card" aria-label={w.title}><form ref={form} onSubmit={go} onInput={flow.beat} key={mode}><header><h1>{known ? `${hello()}, ${known.name}` : w.title}</h1><p className="soft">{known ? <>Enter your password to continue. <button type="button" className="text-btn" onClick={() => { lastHere.forget(); setLast(null); setEmail(''); setPassword(''); setWrong(''); form.current?.querySelector('input')?.focus(); }}>Not you?</button></> : w.say}</p></header>
+  return <div className="gate"><header className="gate-side"><Flow /><Logo /><p><span>Every brand,</span> <span>all in one place.</span></p></header>
+    <main className="gate-main"><section className="gate-card" aria-label={w.title}><form ref={form} onSubmit={go} onInput={flow.beat} key={mode}><header><h1>{known ? `${hello()}, ${known.name}` : w.title}</h1><p className="soft">{known ? <>Enter your password to continue. <button type="button" className="text-btn" onClick={() => { lastHere.forget(); setLast(null); setEmail(''); setPassword(''); setWrong(''); form.current?.querySelector('input')?.focus(); }}>Use another account</button></> : w.say}</p></header>
       {!configured && <Problem>Firebase is not connected yet. See README.md.</Problem>}
       {sent && <p className="gate-note good" role="status"><MailCheck size={19} aria-hidden="true" />{sent}</p>}
       <Field must label="Work email">{(p) => <span className="with-sign">{good ? <Check key="ok" className="ok" size={19} aria-hidden="true" /> : <Mail size={19} aria-hidden="true" />}<input {...p} type="email" autoComplete="username" placeholder="you@company.com" required value={email} onChange={(e) => setEmail(e.target.value)} /></span>}</Field>
@@ -76,5 +76,5 @@ export function Offline() {
 export function NoAccess() {
   const { user, recheck, leave, switchedOff } = useSession(); const { act, busy } = useAct();
   if (switchedOff) return <div className="full"><div className="card"><Logo /><h1>Your access is switched off</h1><p>Management turned off the account for <b>{user?.email}</b>. Speak to them if this is a mistake.</p><div className="btns"><Btn onClick={leave}>Sign out</Btn></div></div></div>;
-  return <div className="full"><div className="card"><Logo /><h1>You don't have access yet</h1><p>Management needs to add <b>{user?.email}</b> before you can use this. If they already have, try again.</p><div className="btns"><Btn look="main" disabled={busy} onClick={() => act(recheck)}>Try again</Btn><Btn look="quiet" onClick={leave}>Sign out</Btn></div></div></div>;
+  return <div className="full"><div className="card"><Logo /><h1>You do not have access yet</h1><p>Management needs to add <b>{user?.email}</b> before you can use this. If they already have, try again.</p><div className="btns"><Btn look="main" disabled={busy} onClick={() => act(recheck)}>Try again</Btn><Btn look="quiet" onClick={leave}>Sign out</Btn></div></div></div>;
 }

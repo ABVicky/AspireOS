@@ -4,7 +4,7 @@ import { CircleCheckBig, TriangleAlert } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { claimInvite } from './data';
 import { alive, auth, db, reconnect } from './firebase';
-import { errorText, managersOf } from './lib';
+import { deptsOf, errorText, managersOf } from './lib';
 import type { Department, JoinRequest, Person, PersonFields } from './types';
 
 export interface Live<T> { data: T[]; loading: boolean; error: string }
@@ -41,7 +41,7 @@ export function useLive<T>(key: string | null, make: () => Query): Live<T> {
 }
 
 type Phase = 'loading' | 'signed-out' | 'verify' | 'no-access' | 'offline' | 'ready';
-interface Session { phase: Phase; switchedOff: boolean; user: User | null; me: Person; people: Person[]; departments: Department[]; incoming: JoinRequest[]; answered: JoinRequest[]; given: JoinRequest[]; recheck: () => Promise<void>; again: () => void; leave: () => Promise<void>; deptName: (id: string | null) => string; find: (id: string) => Person | undefined }
+interface Session { phase: Phase; switchedOff: boolean; user: User | null; me: Person; people: Person[]; departments: Department[]; incoming: JoinRequest[]; answered: JoinRequest[]; given: JoinRequest[]; recheck: () => Promise<void>; again: () => void; leave: () => Promise<void>; deptName: (id: string | null) => string; /** All of someone's departments, in words. */ deptsName: (p: Pick<Person, 'departmentId' | 'alsoManages'>) => string; find: (id: string) => Person | undefined }
 const Ctx = createContext<Session>(null!);
 export const useSession = () => useContext(Ctx);
 
@@ -107,6 +107,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       answered: sent.data.filter((r) => ['accepted', 'declined'].includes(r.status) && !r.seen),
       recheck, again, leave: () => signOut(auth),
       deptName: (id) => depts.get(id ?? '') ?? 'Management',
+      deptsName: (p) => { const l = deptsOf(p).map((id) => depts.get(id)).filter(Boolean); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] ?? 'Management'; },
       find: (id) => byId.get(id),
     };
   }, [phase, user, me, people, departments, incoming, sent, recheck, again]);
@@ -146,7 +147,7 @@ export function useAct() {
   const act = useCallback(async <T,>(fn: () => Promise<T>, done?: string, undo?: () => Promise<unknown>): Promise<Done<T>> => {
     if (!navigator.onLine) { say('No connection. Check your internet and try again.', true); return { ok: false }; }
     setBusy(true); let late = false, giveUp = 0; const began = Date.now(), stuck = window.setInterval(() => { if (Date.now() - began > 7000) reconnect(); }, CHECK);
-    const job = fn().then((value): Done<T> => { if (done) say(done, false, undo); return { ok: true, value }; }, (e): Done<T> => { say(errorText(e), true); return { ok: false }; })
+    const job = fn().then((value): Done<T> => { alive(); if (done) say(done, false, undo); return { ok: true, value }; }, (e): Done<T> => { say(errorText(e), true); return { ok: false }; })
       .finally(() => { clearInterval(stuck); clearTimeout(giveUp); if (late) wait(-1); });
     const limit = new Promise<Done<T>>((ok) => { giveUp = window.setTimeout(() => { late = true; wait(1); say('Still saving, the connection is slow. Keep Orbit open until it is done.'); ok({ ok: true, late: true }); }, LATE); });
     try { return await Promise.race([job, limit]); } finally { setBusy(false); }

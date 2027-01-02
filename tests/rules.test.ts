@@ -244,6 +244,32 @@ describe('accounts', () => {
     const b = await start('meera', 'divya', { ...brand, name: 'Second' }), c = await start('meera', 'sameer', { ...brand, name: 'Third' }); await yes(put('divya', b, 'ananya')); await yes(put('sameer', c, 'ananya'));
     await yes(data.setManagers(as('meera'), await person('ananya'), ['sameer'])); await no(getDoc(doc(as('divya'), 'tasks', own))); await no(give('divya', 'ananya')); await yes(give('sameer', 'ananya'));
   });
+  test('a manager can head several departments: only set by management, only real ones, and it opens nothing by itself', async () => {
+    const set = (w: string, id: string, l: unknown) => updateDoc(doc(as(w), 'users', id), { alsoManages: l });
+    for (const w of ['divya', 'sameer', 'zoya']) await no(set(w, 'divya', ['web']));
+    for (const bad of [['nowhere'], ['design'], ['web', 'web'], ['hr', 'social', 'web', 'performance', 'seo', 'hr'], [], 'web', [1], ['web', 'nowhere']]) await no(set('meera', 'divya', bad));
+    for (const id of ['zoya', 'arjun']) await no(set('meera', id, ['web']));
+    await yes(set('meera', 'divya', ['hr', 'social', 'web', 'performance', 'seo'])); await yes(set('meera', 'divya', ['web', 'seo']));
+    // Dev is in web and reports to Nikhil, so nothing of Dev's opens, and Divya cannot give Dev work.
+    const t = await yes(give('nikhil', 'dev')); await no(getDoc(doc(as('divya'), 'tasks', t))); await no(give('divya', 'dev'));
+    // Once Dev also reports to Divya, both do.
+    await yes(data.setManagers(as('meera'), await person('dev'), ['nikhil', 'divya'])); await yes(getDoc(doc(as('divya'), 'tasks', t))); await yes(give('divya', 'dev'));
+    // Someone who stops being a manager no longer heads anything.
+    const { id: _, ...f } = await person('divya'); await no(updateDoc(doc(as('meera'), 'users', 'divya'), { role: 'employee' })); await yes(data.updatePerson(as('meera'), await person('divya'), { ...f, role: 'employee' })); expect(await person('divya')).not.toHaveProperty('alsoManages');
+    await yes(data.updatePerson(as('meera'), await person('divya'), { ...f, alsoManages: [] })); expect(await person('divya')).not.toHaveProperty('alsoManages');
+  });
+  test('an invited manager starts with the departments in the invitation, no more and no fewer', async () => {
+    const N = 'new@example.com', lead = { ...invite, role: 'manager' as const, managerIds: [], alsoManages: ['web', 'seo'] };
+    await no(data.invitePerson(as('meera'), { ...lead, alsoManages: ['nowhere'] })); await yes(data.invitePerson(as('meera'), lead));
+    for (const l of [undefined, ['web'], ['web', 'seo', 'hr']]) await no(data.claimInvite(as('n1', true, N), 'n1', { ...lead, alsoManages: l }));
+    await yes(data.claimInvite(as('n1', true, N), 'n1', lead)); expect((await person('n1')).alsoManages).toEqual(['web', 'seo']);
+    await yes(data.invitePerson(as('meera'), { ...invite, email: 'two@example.com', alsoManages: [] })); // An employee's empty list is not saved.
+  });
+  test('asking someone in any of your departments counts them as your team', async () => {
+    const id = await live(); await yes(updateDoc(doc(as('meera'), 'users', 'sameer'), { alsoManages: ['web'] }));
+    await yes(data.sendRequest(as('sameer'), await person('sameer'), await project(id), await person('dev'), '')); await yes(data.sendRequest(as('sameer'), await person('sameer'), await project(id), await person('karan'), ''));
+    const kind = async (w: string) => (await getDoc(doc(as('sameer'), 'projects', id, 'requests', w))).data()!.kind; expect(await kind('dev')).toBe('employee'); expect(await kind('karan')).toBe('helper');
+  });
   test('only management chooses managers: up to five different ones, and only managers', async () => {
     const set = (w: string, l: string[]) => updateDoc(doc(as(w), 'users', 'zoya'), { managerIds: l }); for (const w of ['sameer', 'zoya', 'divya']) await no(set(w, ['sameer', 'divya']));
     for (const bad of [['karan'], ['sameer', 'zoya'], ['sameer', 'sameer'], ['nobody'], ['meera']]) await no(set('meera', bad)); await no(updateDoc(doc(as('meera'), 'users', 'divya'), { managerIds: ['sameer'] }));
@@ -420,14 +446,14 @@ describe('gaps found in review stay closed', () => {
     await no(updateDoc(doc(as('zoya'), 'tasks', id), { projectId: 'x' })); await no(updateDoc(doc(as('zoya'), 'tasks', id), { createdBy: 'zoya' }));
     await no(data.deleteTask(as('zoya'), await person('zoya'), await t())); await yes(data.deleteTask(as('meera'), await person('meera'), await t()));
   });
-  test('management gives tasks on any brand; helpers only to themselves', async () => {
+  test('management gives tasks on any brand, and everyone on a brand, helpers too, to anyone on it', async () => {
     const id = await live(); const t = await yes(add('meera', id, 'zoya')); await no(add('meera', id, 'karan'));
     await yes(data.editTask(as('arjun'), await person('arjun'), await taskOf(id, t), { ...task, priority: 'high', assigneeId: 'sameer' }, await person('sameer'))); await yes(status('sameer', id, t, 'doing'));
-    const h = await yes(add('ananya', id, 'ananya')); await no(add('ananya', id, 'zoya'));
-    await no(data.editTask(as('ananya'), await person('ananya'), await taskOf(id, h), { ...task, assigneeId: 'zoya' }, await person('zoya')));
+    const h = await yes(add('ananya', id, 'ananya')); await yes(add('ananya', id, 'zoya')); await no(add('ananya', id, 'karan'));
+    await no(data.editTask(as('ananya'), await person('ananya'), await taskOf(id, t), { ...task, title: 'Not theirs', assigneeId: 'sameer' }, await person('sameer'))); await yes(data.editTask(as('ananya'), await person('ananya'), await taskOf(id, h), { ...task, assigneeId: 'zoya' }, await person('zoya')));
     await yes(data.deleteTask(as('meera'), await person('meera'), await taskOf(id, t))); await no(add('rohan', id, 'zoya'));
     const by = (w: string, v: string) => getDocs(query(collectionGroup(as(w), 'tasks'), where('createdBy', '==', v)));
-    expect((await yes(by('ananya', 'ananya'))).size).toBe(1); await no(by('zoya', 'ananya'));
+    expect((await yes(by('ananya', 'ananya'))).size).toBe(2); await no(by('zoya', 'ananya'));
   });
   test('the agency log cannot be forged or changed', async () => {
     const line = { projectId: null, projectName: '', actorId: 'zoya', actorName: 'Zoya Ali', actorManagerIds: ['sameer'], text: 'did a thing', createdAt: serverTimestamp() };

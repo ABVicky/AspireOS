@@ -33,6 +33,8 @@ test('only management sets the rules, and the start cannot be moved later', asyn
 test('how often work came back is counted by itself, and nobody can change it', async () => {
   const id = await add('sameer', 'zoya', 'reel'); await yes(move('zoya', await brandTask(id), 'review')); let t = await brandTask(id); expect(t.firstSent).toBeTruthy(); await no(updateDoc(doc(as('zoya'), 'projects', 'x', 'tasks', id), { firstSent: null }));
   await yes(move('sameer', t, 'changes')); t = await brandTask(id); expect(t.returns).toBe(1); await no(updateDoc(doc(as('zoya'), 'projects', 'x', 'tasks', id), { returns: 0 }));
+  // Only a manager can take a mistaken 'In changes' back, and then it does not count.
+  await no(data.setTaskStatus(as('zoya'), await person('zoya'), { ...t, assigneeId: 'x' } as never, 'review', '', { undo: true })); await yes(data.setTaskStatus(as('sameer'), await person('sameer'), t, 'review', '', { undo: true })); t = await brandTask(id); expect(t.returns).toBe(0); await yes(move('sameer', t, 'changes')); t = await brandTask(id);
   await yes(move('zoya', t, 'review')); await yes(move('sameer', await brandTask(id), 'changes', { fair: false })); expect((await brandTask(id)).returns).toBe(1); await yes(move('zoya', await brandTask(id), 'review')); await yes(move('sameer', await brandTask(id), 'done')); await no(updateDoc(doc(as('sameer'), 'projects', 'x', 'tasks', id), { okBy: 'sameer' }));
   const own = await add('zoya', 'zoya'); await yes(move('zoya', await brandTask(own), 'done')); // Work without a review needs nobody else.
 });

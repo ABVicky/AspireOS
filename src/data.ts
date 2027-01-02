@@ -1,6 +1,6 @@
 // Every change the app can make. Each one is a single batch, so it saves completely or not at all.
-import { arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type DocumentReference, type Firestore, type Query, type WriteBatch } from 'firebase/firestore';
-import { managersOf } from './lib';
+import { arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type DocumentReference, type Firestore, type Query, type WriteBatch, getDocFromServer } from 'firebase/firestore';
+import { inDept, managersOf } from './lib';
 import { POSTS } from './work';
 import type { Ask, Board, BrandFields, ClientInfo, Leave, Rating, Result, RewardRules, JoinRequest, Meeting, MeetingFields, Older, Person, PersonFields, Project, ReportFields, Status, Step, Task, TaskFields } from './types';
 
@@ -74,7 +74,7 @@ export async function sendRequest(db: Firestore, me: Person, p: Project, to: Per
   const b = writeBatch(db);
   b.set(requestRef(db, p.id, to.id), {
     ...between(p, me, to),
-    kind: to.departmentId === me.departmentId ? 'employee' : 'helper',
+    kind: inDept(me, to.departmentId) ? 'employee' : 'helper',
     message, status: 'pending', declineReason: '', seen: false, createdAt: now(), respondedAt: null,
   });
   log(b, db, me, p, `asked ${to.name} to join`);
@@ -127,6 +127,10 @@ const place = (t: Task) => ({ id: t.projectId, name: t.projectName });
 
 // A private task's dates are kept a second time without its title, so points can be counted without anyone seeing what it was.
 const datesRef = (db: Firestore, id: string) => doc(db, 'dates', id);
+/** Saves something new. On a shaky connection the same save can arrive twice, and the second one is refused. If it is there, it was saved. */
+async function savedNew(b: WriteBatch, ref: DocumentReference) {
+  try { await b.commit(); } catch (e) { if ((e as { code?: string }).code !== 'permission-denied' || !(await getDocFromServer(ref).catch(() => null))?.exists()) throw e; }
+}
 /** `p` is null for agency work. `also` adds to the same save, so both happen or neither does.
  * A task for yourself is private. `team` is for work from a brand's plan or meeting, which the team sees whoever does it. */
 export async function addTask(db: Firestore, me: Person, p: Project | null, t: TaskFields, assignee: Person, checklist: (string | Step)[] = [], also?: (b: WriteBatch, id: string) => void, team = false) {
@@ -138,10 +142,10 @@ export async function addTask(db: Firestore, me: Person, p: Project | null, t: T
     size: own ? 'medium' : t.size ?? 'medium', agreedDue: t.dueDate, givenAt: now(), firstSent: null, returns: 0, ...(mine && team ? { shared: true } : {}),
   });
   also?.(b, ref.id);
-  if (own) { b.set(datesRef(db, ref.id), { personId: me.id, dueDate: t.dueDate, agreedDue: t.dueDate, givenAt: now(), status: 'todo', completedAt: null }); await b.commit(); return ref.id; }
+  if (own) { b.set(datesRef(db, ref.id), { personId: me.id, dueDate: t.dueDate, agreedDue: t.dueDate, givenAt: now(), status: 'todo', completedAt: null }); await savedNew(b, ref); return ref.id; }
   if (p) b.update(projectRef(db, p.id), index(ref.id, 'todo', t.dueDate, t.assigneeId, t.kind));
   log(b, db, me, p ?? { id: null, name: '' }, assignee.id === me.id ? `added a task: ${t.title}` : `gave ${assignee.name} a task: ${t.title}`);
-  await b.commit();
+  await savedNew(b, ref);
   return ref.id;
 }
 /** Gives a private task to someone else. It becomes a normal task from then on. */
@@ -163,14 +167,14 @@ export async function editTask(db: Firestore, me: Person, t: Task, f: TaskFields
 const did = (from: Status, to: Status) => to === 'done' ? from === 'review' ? 'approved' : 'finished' : to === 'review' ? 'sent for review' : to === 'changes' ? 'asked for changes' : to === 'doing' ? from === 'review' ? 'took back from review' : 'started' : 'moved back to "To do"';
 /** Moves a task along the board. `words` go into its comments, marked as part of the review.
  * For points: `fair` says changes were asked for because of the work, not because the brief changed. */
-export async function setTaskStatus(db: Firestore, me: Person, t: Task, status: Status, words = '', { fair = true } = {}) {
+export async function setTaskStatus(db: Firestore, me: Person, t: Task, status: Status, words = '', { fair = true, undo = false } = {}) {
   const b = writeBatch(db), ref = taskRef(db, t), done = status === 'done';
   if (t.own) { const x = { status, completedAt: done ? now() : null }; b.update(ref, x); b.update(datesRef(db, t.id), x); return b.commit(); }
   b.update(ref, {
     status, completedAt: done ? now() : null, ...(status === 'review' ? { sentAt: now() } : done ? {} : { sentAt: null }),
     // Work that is open again is no longer live.
     ...(done ? {} : { postedOn: '' }),
-    ...(status === 'review' && !t.firstSent ? { firstSent: now() } : {}), ...(status === 'changes' && t.status !== 'changes' && fair ? { returns: (t.returns ?? 0) + 1 } : {}), ...(words ? { comments: increment(1) } : {}),
+    ...(status === 'review' && !t.firstSent ? { firstSent: now() } : {}), ...(status === 'changes' && t.status !== 'changes' && fair ? { returns: (t.returns ?? 0) + 1 } : undo && t.status === 'changes' && t.returns && t.assigneeId !== me.id ? { returns: t.returns - 1 } : {}), ...(words ? { comments: increment(1) } : {}),
   });
   if (words) b.set(doc(collection(ref, 'comments')), { authorId: me.id, authorName: me.name, text: words, createdAt: now(), about: status });
   if (t.projectId) b.update(projectRef(db, t.projectId), index(t.id, status, t.dueDate, t.assigneeId, t.kind, done ? t.postedOn : ''));
@@ -210,11 +214,11 @@ export async function hideOwn(db: Firestore, me: Person, projects: Project[]) {
   const all = (await getDocs(query(collectionGroup(db, 'tasks'), where('createdBy', '==', me.id)))).docs;
   for (const d of all) {
     const t = { ...d.data(), id: d.id } as Task; if (!madeForSelf(t, projects.find((p) => p.id === t.projectId))) continue;
-    const b = writeBatch(db), { assigneeManagerId: _, ...x } = d.data();
-    b.set(taskRef(db, { ...t, own: true }), { ...x, assigneeManagerIds: [] }); b.delete(d.ref);
+    const b = writeBatch(db), { assigneeManagerId: _, ...x } = d.data(), ref = taskRef(db, { ...t, own: true });
+    b.set(ref, { ...x, assigneeManagerIds: [] }); b.delete(d.ref);
     b.set(datesRef(db, t.id), { personId: me.id, dueDate: t.dueDate, agreedDue: t.agreedDue ?? t.dueDate, givenAt: t.givenAt ?? t.createdAt, status: t.status, completedAt: t.completedAt });
     if (t.projectId) b.update(projectRef(db, t.projectId), { [`tasks.${t.id}`]: deleteField(), lastTaskId: t.id, updatedAt: now() });
-    await b.commit();
+    await savedNew(b, ref); // Another device of the same person may have moved it just before.
   }
 }
 export async function postUpdate(db: Firestore, me: Person, p: Project, text: string, link: string) {
@@ -254,13 +258,15 @@ export async function saveReport(db: Firestore, me: Person, p: Project, month: s
 }
 
 // ---------- people ----------
-export const invitePerson = (db: Firestore, f: PersonFields) => setDoc(doc(db, 'invites', f.email), { ...f, createdAt: now() });
+/** Only a manager can head more departments, and an empty list is not saved. */
+const also = (f: PersonFields) => f.role === 'manager' && f.alsoManages?.length ? { alsoManages: f.alsoManages } : null;
+export const invitePerson = (db: Firestore, { alsoManages, ...f }: PersonFields) => setDoc(doc(db, 'invites', f.email), { ...f, ...also({ ...f, alsoManages }), createdAt: now() });
 export const cancelInvite = (db: Firestore, email: string) => deleteDoc(doc(db, 'invites', email));
 
 /** Turns an invitation into an account the first time someone signs in. */
 export async function claimInvite(db: Firestore, uid: string, i: PersonFields & Older) {
   const b = writeBatch(db);
-  b.set(doc(db, 'users', uid), { name: i.name, email: i.email, role: i.role, departmentId: i.departmentId, managerIds: managersOf(i), jobTitle: i.jobTitle, active: true, createdAt: now() });
+  b.set(doc(db, 'users', uid), { name: i.name, email: i.email, role: i.role, departmentId: i.departmentId, managerIds: managersOf(i), jobTitle: i.jobTitle, active: true, ...(i.alsoManages ? { alsoManages: i.alsoManages } : {}), createdAt: now() });
   b.delete(doc(db, 'invites', i.email));
   await b.commit();
 }
@@ -271,7 +277,7 @@ export async function setPhoto(db: Firestore, id: string, small: string, large =
   await b.commit();
 }
 export async function updatePerson(db: Firestore, before: Person, f: PersonFields) {
-  await updateDoc(doc(db, 'users', before.id), { ...f, ...gone(before) });
+  await updateDoc(doc(db, 'users', before.id), { ...f, alsoManages: also(f)?.alsoManages ?? deleteField(), ...gone(before) });
   if (before.active && !f.active) {
     // Nobody should be left waiting for an answer from someone who has gone.
     const asked = await getDocs(query(collectionGroup(db, 'requests'), where('toId', '==', before.id)));

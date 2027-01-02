@@ -5,6 +5,14 @@ export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 /** True on a phone-sized screen. The same width as the phone styles in style.css. */
 const small = matchMedia('(max-width: 760px)');
 export const usePhone = () => useSyncExternalStore((f) => { small.addEventListener('change', f); return () => small.removeEventListener('change', f); }, () => small.matches);
+const narrow = matchMedia('(max-width: 1099.9px)');
+/** Whether the side bar is slim, and a way to switch it. It starts slim on a narrow screen and wide on a large one. Each size remembers its own choice on this device. */
+export function useSlim(): [boolean, () => void] {
+  const small = useSyncExternalStore((f) => { narrow.addEventListener('change', f); return () => narrow.removeEventListener('change', f); }, () => narrow.matches), key = small ? 'side:narrow' : 'side:wide';
+  const [, again] = useState(0); let kept: string | null = null; try { kept = localStorage.getItem(key); } catch { /* Storage is off: use the starting size. */ }
+  const slim = kept ? kept === 'slim' : small;
+  return [slim, () => { try { localStorage.setItem(key, slim ? 'full' : 'slim'); } catch { /* Nothing to remember. */ } again((n) => n + 1); }];
+}
 const MOVE = 'cubic-bezier(0.25, 1, 0.5, 1)', ENTER = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /** Children marked data-glide slide to their new place when the list changes, and new ones appear softly. */
@@ -69,18 +77,4 @@ export function Slide({ as: As = 'div', className = '', swap, children, ...rest 
   useLayoutEffect(place);
   useEffect(() => { const o = new ResizeObserver(place); o.observe(ref.current!); return () => o.disconnect(); }, []);
   return <As ref={ref} className={`slide ${className}`} {...rest}>{children}</As>;
-}
-
-/** A short burst of brand-coloured paper, for finishing something that matters. */
-export function celebrate(from: Element | null | undefined, count = 44) {
-  if (calm() || document.hidden) return;
-  const b = from?.getBoundingClientRect(), x = b ? b.left + b.width / 2 : innerWidth / 2, y = Math.min(innerHeight * .7, Math.max(80, b ? b.top + b.height / 2 : innerHeight / 3));
-  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true'); document.body.append(box);
-  const colours = ['#b72274', '#f0a92e', '#1d6b3c', '#1c5ab8', '#e58ab8'];
-  const all = Array.from({ length: count }, (_, i) => {
-    const p = document.createElement('i'), angle = -Math.PI / 2 + (Math.random() - .5) * 2.4, far = 110 + Math.random() * 210, dx = Math.cos(angle) * far, dy = Math.sin(angle) * far;
-    p.style.cssText = `left:${x}px;top:${y}px;background:${colours[i % colours.length]}`; box.append(p);
-    return p.animate([{ transform: 'rotate(0deg)', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) rotate(${Math.random() * 360}deg)`, opacity: 1, offset: .35, easing: 'ease-in' }, { transform: `translate(${dx * 1.25}px, ${dy + 260}px) rotate(${Math.random() * 900}deg)`, opacity: 0 }], { duration: 1200 + Math.random() * 500, easing: 'cubic-bezier(0.19, 1, 0.22, 1)', fill: 'forwards' }).finished;
-  });
-  void Promise.allSettled(all).then(() => box.remove());
 }

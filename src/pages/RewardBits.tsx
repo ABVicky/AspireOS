@@ -3,8 +3,9 @@ import { getDoc } from 'firebase/firestore';
 import { useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { answerAsk, askTime, checkIn, dropAsk, taskRef } from '../data';
+import { useDraft } from '../draft';
 import { db } from '../firebase';
-import { ago, dayText, goodDay, monthName, taskKey, today } from '../lib';
+import { ago, dayText, goodDay, monthName, taskKey, today, toFinish } from '../lib';
 import { useProjects, useTasksOf } from '../queries';
 import { doneToday, useAsksForMe, useBoards, useMyChecks, useLeave, useMyAsks, useRules } from '../rewards';
 import { AWARDS, isWorkday } from '../score';
@@ -17,6 +18,7 @@ const some = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 export function DailyCheck() {
   const { me } = useSession(), { rules } = useRules(), { act, busy } = useAct(), on = !!rules && me.role !== 'management' && today() >= rules.checksFrom, day = today();
   const checks = useMyChecks(on, day.slice(0, 7)), leave = useLeave(on ? 'me' : null), asks = useMyAsks(on), work = useTasksOf(on ? me.id : null); const [why, setWhy] = useState<Record<string, string>>({}); const [tried, setTried] = useState(false);
+  useDraft(!doneToday(checks.data) && work.data.some((t) => toFinish(t) && !!why[taskKey(t)]?.trim()));
   if (!on || checks.loading || leave.loading || asks.loading || work.loading || !isWorkday(day, rules, leave.data) || doneToday(checks.data)) return null;
   const open = work.data.filter((t) => ['todo', 'doing', 'changes'].includes(t.status)); if (!open.length) return null;
   const late = open.filter((t) => !t.own && t.dueDate < day && !asks.data.some((a) => a.status === 'open' && a.taskKey === taskKey(t))), short = (t: Task) => (why[taskKey(t)] ?? '').trim().length < 3;

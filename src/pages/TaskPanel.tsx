@@ -33,7 +33,7 @@ function Details({ at, onClose }: { at: string; onClose: () => void }) {
   const save = (next: Step[]) => act(() => setSteps(db, t, next));
   const addLine = async (e: FormEvent) => { e.preventDefault(); const text = line.trim(); if (!text || steps.length >= 30) return; setLine(''); if (!(await save([...steps, { id: crypto.randomUUID().slice(0, 8), t: text, d: false }])).ok) setLine(text); };
   const send = async (e: FormEvent) => { e.preventDefault(); const text = words.trim(); if (text && (await act(() => addComment(db, me, t, text))).ok) setWords(''); };
-  return <Dialog title={t.title} side onClose={onClose}><div className="body detail">
+  return <Dialog title={t.title} side exact dirty={!!(words.trim() || line.trim())} onClose={onClose}><div className="body detail">
     <div className="detail-top">{can.move ? <StatusPicker t={t} /> : <StatusTag s={t.status} />}{can.edit && <Btn small onClick={() => setEdit(true)}><Pencil size={16} aria-hidden="true" />Edit task</Btn>}</div>
     <ReviewBox t={t} talk={talk.data} /><PostBox t={t} />
     <dl className="fields">
@@ -45,7 +45,7 @@ function Details({ at, onClose }: { at: string; onClose: () => void }) {
       <div><dt><Link2 size={17} aria-hidden="true" />Given by</dt><dd>{t.createdBy === me.id ? 'You' : find(t.createdBy)?.name ?? t.createdByName}, {ago(t.createdAt)}</dd></div>
       {own && <div><dt><LockKeyhole size={17} aria-hidden="true" />Seen by</dt><dd>Only you</dd></div>}
     </dl>
-    {t.details && <section><h3>Details</h3><p className="words">{t.details}</p></section>}
+    {t.details && <section><h3>Details</h3><p className="words">{t.details.split(/(https:\/\/[^\s<>"]+)/).map((x, i) => i % 2 ? <a key={i} href={x} target="_blank" rel="noopener noreferrer">{x}</a> : x)}</p></section>}
     <section aria-label="Checklist"><h3>Checklist{steps.length > 0 && <span className="soft"> {done} of {steps.length} done</span>}</h3>
       {steps.length > 0 && <span className="bar" aria-hidden="true"><i style={fill(done / steps.length)} /></span>}
       <Glide as="ul" className="steps">{steps.map((s) => <li key={s.id} data-glide={s.id}><label className={s.d ? 'done' : ''}><input type="checkbox" checked={s.d} disabled={!can.move} onChange={() => save(steps.map((x) => x.id === s.id ? { ...x, d: !x.d } : x))} /><span>{s.t}</span></label>{can.move && <button type="button" className="icon-btn" aria-label={`Remove ${s.t}`} title="Remove" onClick={() => save(steps.filter((x) => x.id !== s.id))}><X size={16} /></button>}</li>)}</Glide>

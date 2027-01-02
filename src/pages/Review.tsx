@@ -9,7 +9,7 @@ import { useProjects, useRights } from '../queries';
 import { useRules } from '../rewards';
 import { useAct, useLive, useSession } from '../state';
 import type { Project, Status, Task, TaskComment } from '../types';
-import { Btn, Dialog, Field, FormEnd, Panel } from '../ui';
+import { Btn, CancelBtn, Dialog, Field, FormEnd, Panel } from '../ui';
 import { TaskRow, useMove } from './Tasks';
 
 export const badLink = (s: string) => s.trim() && !/^https:\/\/.+/.test(s.trim()) ? 'Paste a full link that starts with https://' : '';
@@ -31,7 +31,8 @@ export const Words = ({ text }: { text: string }) => <>{text.split(/(https:\/\/[
 /** At the top of an open task: what is being waited for, what was said, and the button for it. */
 export function ReviewBox({ t, talk }: { t: Task; talk: TaskComment[] }) {
   const { me, find } = useSession(); const can = useRights()(t); const { move, busy, box } = useMove(); if (t.status !== 'review' && t.status !== 'changes') return null;
-  const last = talk.filter((c) => c.about === t.status).at(-1), by = last && (last.authorId === me.id ? 'You' : find(last.authorId)?.name ?? last.authorName), asked = t.status === 'changes';
+  // A card moved on the board has no note, so a note from an earlier round is not shown as if it were for this one.
+  const note = talk.filter((c) => c.about).at(-1), last = note?.about === t.status && (t.status !== 'review' || !t.sentAt || !note.createdAt || note.createdAt.toMillis() >= t.sentAt.toMillis()) ? note : undefined, by = last && (last.authorId === me.id ? 'You' : find(last.authorId)?.name ?? last.authorName), asked = t.status === 'changes';
   return <section className={`review-box s-${t.status}`} aria-label={asked ? 'Changes asked for' : 'Review'}>{asked ? <PencilLine size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}<div className="lead">
       <b>{asked ? 'Changes needed' : can.check ? 'Waiting for your review' : 'With the manager for review'}</b>{last && <><span className="soft">{by}, {ago(last.createdAt)}</span><p className="words"><Words text={last.text} /></p></>}
       {asked ? can.move && <div className="btns"><Btn small look="main" disabled={busy} onClick={() => move(t, 'review')}><Send size={15} aria-hidden="true" />Send for review</Btn></div>
@@ -39,8 +40,10 @@ export function ReviewBox({ t, talk }: { t: Task; talk: TaskComment[] }) {
 }
 /** Every piece of work waiting for this person, from all the brands they manage. */
 export function ReviewPanel({ list }: { list: Project[] }) {
-  const n = list.reduce((s, p) => s + inReview(p).length, 0); if (!n) return null;
-  return <Panel id="review" title="Waiting for your review" turn side={<span className="count">{n}</span>}><ul className="tasks">{list.filter((p) => inReview(p).length).map((p) => <ReviewRows key={p.id} pid={p.id} />)}</ul></Panel>;
+  const [all, setAll] = useState(false), busy = list.filter((p) => inReview(p).length), n = busy.reduce((s, p) => s + inReview(p).length, 0); if (!n) return null;
+  // Whole brands, until at least five pieces are showing.
+  let sum = 0; const few = busy.filter((p) => { const go = sum < 5; sum += inReview(p).length; return go; });
+  return <Panel id="review" title="Waiting for your review" turn side={<span className="count">{n}</span>}><ul className="tasks">{(all ? busy : few).map((p) => <ReviewRows key={p.id} pid={p.id} />)}</ul>{busy.length > few.length && <p className="pad"><Btn small look="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${n}`}</Btn></p>}</Panel>;
 }
 function ReviewRows({ pid }: { pid: string }) {
   const r = useLive<Task>(`review:${pid}`, () => query(collection(db, 'projects', pid, 'tasks'), where('status', '==', 'review')));
@@ -54,7 +57,7 @@ export function PostDialog({ t, onClose }: { t: Task; onClose: () => void }) {
   const save = async (e: FormEvent) => { e.preventDefault(); setTried(true); if (badLink(link)) return; if ((await act(() => setPosted(db, me, t, t.postedOn || today(), link.trim()), t.postedOn ? 'Link saved' : `Posted: ${t.title}`)).ok) onClose(); };
   return createPortal(<Dialog title={t.postedOn ? 'Change the live link' : 'Mark as posted'} onClose={onClose}><form onSubmit={save} noValidate><div className="body"><p><b>{t.title}</b><br /><span className="soft">{t.projectName}{t.platform && `, ${t.platform}`}</span></p>
     <Field label="Link to the live post" optional hint="It appears in the brand's monthly report." error={tried ? badLink(link) : ''}>{(a) => <input {...a} data-autofocus type="url" maxLength={500} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />}</Field></div>
-    <footer>{t.postedOn && <Btn look="quiet" className="push danger-text" disabled={busy} onClick={async () => { if ((await act(() => setPosted(db, me, t, '', ''), 'Marked as not posted')).ok) onClose(); }}>Not posted</Btn>}<Btn onClick={onClose}>Cancel</Btn><Btn type="submit" look="main" disabled={busy}>{t.postedOn ? 'Save link' : 'Mark posted'}</Btn></footer></form></Dialog>, document.body);
+    <footer>{t.postedOn && <Btn look="quiet" className="push danger-text" disabled={busy} onClick={async () => { if ((await act(() => setPosted(db, me, t, '', ''), 'Marked as not posted')).ok) onClose(); }}>Not posted</Btn>}<CancelBtn onClose={onClose} /><Btn type="submit" look="main" disabled={busy}>{t.postedOn ? 'Save link' : 'Mark posted'}</Btn></footer></form></Dialog>, document.body);
 }
 /** Posted or not, with the button for it. Shown only for finished work that goes live. */
 export function Posted({ t }: { t: Task }) {

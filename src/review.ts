@@ -26,6 +26,8 @@ export function count(tasks: Task[], s: Span): Count {
   const done = tasks.filter((t) => inside(finishedOn(t), s)), due = tasks.filter((t) => inside(t.dueDate, s)), good = done.filter(onTime).length;
   return { done: done.length, onTime: good, late: done.length - good, due: due.length, dueDone: due.filter((t) => t.status === 'done').length };
 }
+/** "0 of 3": how much of the work due in a period is finished, whenever that was. Home and the dashboard both say it this way. */
+export const ofDue = (x: Pick<Count, 'due' | 'dueDone'>) => x.due ? `${x.dueDone} of ${x.due}` : '0';
 export const finishedIn = (tasks: Task[], s: Span) => tasks.filter((t) => inside(finishedOn(t), s)).sort((a, b) => (b.completedAt?.toMillis() ?? Infinity) - (a.completedAt?.toMillis() ?? Infinity));
 /** The period before. While a week or month is still running, only the same number of days, so the comparison is fair. */
 export function before(by: By, on: string, now = today()): Span {
@@ -62,6 +64,9 @@ export function pace(tasks: Task[], on: string, now = today()) {
 }
 /** Where a running month is heading if work keeps finishing at the same speed. Too early to say in the first week. */
 export function heading(done: number, s: Span, now = today()) { const gone = gap(s.from, now) + 1, all = gap(s.from, s.to) + 1; return gone < 7 || gone >= all || !done ? null : Math.round(done / gone * all); }
+/** The least finished work that says anything about a habit, such as the best week or the usual day: this many tasks, in this many different weeks or days. Below it the dashboard says so instead. */
+export const ENOUGH = { tasks: 10, parts: 3 };
+export const enough = (done: number, parts?: Count[]) => done >= ENOUGH.tasks && (!parts || parts.filter((x) => x.done).length >= ENOUGH.parts);
 export interface Line { key: string; x: Count; was: number; open: number; late: number }
 /** One line for each brand, person or type of work: what was finished in the period, and what is open now. */
 export function lines(tasks: Task[], key: (t: Task) => string, s: Span, prev: Span, now = today()): Line[] {

@@ -26,9 +26,12 @@ export async function install() { const a = asked; if (!a) return; await a.promp
 export function startPwa() {
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); asked = e as Ask; tell(); });
   addEventListener('appinstalled', () => { done = true; asked = null; tell(); });
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  if (!import.meta.env.PROD) return;
   const mine = document.querySelector<HTMLScriptElement>('script[type=module][src]')?.getAttribute('src') ?? '';
+  /** A file of this version is gone. If the site has a newer page, say so. */
+  addEventListener('vite:preloadError', () => { if (navigator.onLine) void fetch('/', { cache: 'no-store' }).then((r) => r.ok ? r.text() : mine).then((t) => { if (!t.includes(mine)) { fresh = true; tell(); } }).catch(() => {}); });
   const compare = async () => { const names = (await caches.keys()).filter((k) => k.startsWith('orbit-')), page = await (await caches.open(names.at(-1)!)).match('/', { ignoreVary: true }); if (page && !(await page.text()).includes(mine)) { fresh = true; tell(); } };
+  if (!('serviceWorker' in navigator)) return;
   const begin = async () => {
     const r = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }); let last = Date.now();
     navigator.serviceWorker.addEventListener('controllerchange', () => void compare().catch(() => {}));

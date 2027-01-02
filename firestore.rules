@@ -52,7 +52,8 @@ service cloud.firestore {
       allow delete: if isManagement() || (signedIn() && request.auth.token.email == email);
     }
     function validPerson(d) {
-      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerIds', 'jobTitle', 'active', 'createdAt', 'photo'])
+      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerIds', 'jobTitle', 'active', 'createdAt', 'photo', 'alsoManages'])
+        && (!('alsoManages' in d) || (d.role == 'manager' && moreDepartments(d.alsoManages, d.departmentId)))
         && text(d.name, 2, 80)
         && text(d.jobTitle, 0, 80)
         && d.email is string && d.email == d.email.lower()
@@ -62,6 +63,12 @@ service cloud.firestore {
             : exists(/databases/$(db)/documents/departments/$(d.departmentId))
               && (d.managerIds == [] || (d.role == 'employee' && areManagers(d.managerIds))));
     }
+    // Up to five other departments a manager heads. This gives no access: that comes only from who reports to them.
+    function moreDepartments(l, main) {
+      return l is list && l.size() >= 1 && l.size() <= 5 && l.toSet().size() == l.size() && !(main in l)
+        && isDepartment(l, 0) && isDepartment(l, 1) && isDepartment(l, 2) && isDepartment(l, 3) && isDepartment(l, 4);
+    }
+    function isDepartment(l, i) { return l.size() <= i || exists(/databases/$(db)/documents/departments/$(l[i])); }
     // Up to five different managers, from any department.
     function areManagers(l) {
       return l is list && l.size() <= 5 && l.toSet().size() == l.size()
@@ -95,7 +102,8 @@ service cloud.firestore {
     function picture(v) { return v is string && v.size() <= 40000 && (v == '' || v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
     function matchesInvite(d) {
       let i = get(/databases/$(db)/documents/invites/$(request.auth.token.email)).data;
-      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerIds', 'jobTitle', 'active', 'createdAt'])
+      return d.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'managerIds', 'jobTitle', 'active', 'createdAt', 'alsoManages'])
+        && d.get('alsoManages', []) == i.get('alsoManages', [])
         && d.email == request.auth.token.email
         && d.name == i.name && d.role == i.role && d.departmentId == i.departmentId
         && d.managerIds == managersOf(i) && d.jobTitle == i.jobTitle && d.active == true
@@ -284,7 +292,7 @@ service cloud.firestore {
       let t = userDoc(toId);
       return r.status == 'pending' && r.respondedAt == null && requestShape(pid, toId, r, p, t)
         && isTeam(p) && p.stage == 'active' && !(toId in p.memberIds)
-        && r.kind == (t.departmentId == me().departmentId ? 'employee' : 'helper');
+        && r.kind == (t.departmentId == me().departmentId || t.departmentId in me().get('alsoManages', []) ? 'employee' : 'helper');
     }
     // Written together with assigns() or newBrand(), which check who may do it.
     function assignment(pid, toId, r) {
@@ -353,13 +361,14 @@ service cloud.firestore {
       return !c.hasAny(['agreedDue', 'dueDate', 'returns', 'firstSent', 'givenAt', 'size', 'assigneeId'])
         || ((!c.hasAny(['agreedDue', 'dueDate']) || n.get('agreedDue', n.dueDate) == o.get('agreedDue', o.dueDate) || (judge && n.get('agreedDue', n.dueDate) == n.dueDate))
           && (!c.hasAny(['size']) || judge)
-          && (!c.hasAny(['returns', 'firstSent', 'givenAt']) || countsOk(c.hasAny(['assigneeId']), n, o)));
+          && (!c.hasAny(['returns', 'firstSent', 'givenAt']) || countsOk(c.hasAny(['assigneeId']), n, o, judge)));
     }
-    // Someone new starts afresh. Otherwise the first time it was sent stays, and it can only have come back once more.
-    function countsOk(moved, n, o) {
+    // Someone new starts afresh. Otherwise the first time it was sent stays, and it can only have come back once more. A manager can undo that.
+    function countsOk(moved, n, o, judge) {
       return moved ? n.get('returns', 0) == 0 && n.get('firstSent', null) == null && n.givenAt == request.time
         : n.get('givenAt', null) == o.get('givenAt', null)
-          && (n.get('returns', 0) == o.get('returns', 0) || (n.returns == o.get('returns', 0) + 1 && n.status == 'changes' && o.status != 'changes'))
+          && (n.get('returns', 0) == o.get('returns', 0) || (n.returns == o.get('returns', 0) + 1 && n.status == 'changes' && o.status != 'changes')
+            || (judge && n.returns == o.get('returns', 0) - 1 && o.status == 'changes' && n.status != 'changes'))
           && (n.get('firstSent', null) == o.get('firstSent', null) || (o.get('firstSent', null) == null && n.status == 'review' && n.firstSent == request.time));
     }
     // Creative work for a brand is approved by the brand's manager or management. The same list as CHECKED in src/work.ts.
@@ -413,8 +422,8 @@ service cloud.firestore {
     // since left, moved or changed name can still be finished or edited.
     function assigneeOk(pid, t) {
       return t.assigneeId in project(pid).memberIds && realPerson(t)
-        // Helpers can add their own work, but not hand work to others.
-        && (t.assigneeId == uid() || me().role == 'management' || isTeam(project(pid)));
+        // Everyone on the brand, helpers too, can give work to anyone on it.
+        && (me().role == 'management' || isMember(project(pid)));
     }
 
     // ---------- agency work: tasks that are not for a brand ----------

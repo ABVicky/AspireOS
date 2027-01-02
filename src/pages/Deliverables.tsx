@@ -29,8 +29,8 @@ export function AmountFields({ monthly, onChange, typed, setTyped }: { monthly: 
 }
 /** The brand's manager, or management, changes what the brand gets each month. */
 export function DeliverablesDialog({ p, onClose }: { p: Project; onClose: () => void }) {
-  const { me } = useSession(); const { act, busy, say } = useAct(); const [m, setM] = useState<Monthly>(p.monthly ?? {}); const [typed, setTyped] = useState('');
+  const { me } = useSession(); const { act, busy, say } = useAct(); const [start] = useState<Monthly>(p.monthly ?? {}), [m, setM] = useState(start); const [typed, setTyped] = useState('');
   const save = async (e: FormEvent) => { e.preventDefault(); const problem = typedProblem(m, typed); if (problem) return say(problem, true); if ((await act(() => setMonthly(db, me, p, withTyped(m, typed)), 'Deliverables saved')).ok) onClose(); };
-  return <Dialog title="Monthly deliverables" onClose={onClose} wide><form onSubmit={save} noValidate><div className="body"><p className="hint">How much {p.name} gets each month. Tasks already made stay as they are.</p><AmountFields monthly={m} onChange={setM} typed={typed} setTyped={setTyped} /></div>
+  return <Dialog title="Monthly deliverables" dirty={m !== start} onClose={onClose} wide><form onSubmit={save} noValidate><div className="body"><p className="hint">How much {p.name} gets each month. Tasks already made stay as they are.</p><AmountFields monthly={m} onChange={setM} typed={typed} setTyped={setTyped} /></div>
     <FormEnd onClose={onClose} off={busy}>{busy ? 'Saving' : 'Save'}</FormEnd></form></Dialog>;
 }
