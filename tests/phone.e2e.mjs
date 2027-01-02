@@ -9,7 +9,7 @@ const sits = (p) => p.waitForFunction(() => { const r = document.querySelector('
 try {
   const [meera, sameer, zoya] = await Promise.all(['Meera', 'Sameer', 'Zoya'].map(as)); const bar = (p) => p.getByRole('navigation', { name: 'Main' });
   // Moving around
-  for (const p of [meera, sameer, zoya]) assert.equal(await bar(p).locator('a:visible, button:visible').count(), 5); step('five things in the bottom bar for everyone');
+  for (const p of [meera, sameer, zoya]) { await bar(p).locator('a:visible').first().waitFor(); assert.equal(await bar(p).locator('a:visible, button:visible').count(), 5); } step('five things in the bottom bar for everyone');
   await meera.getByRole('button', { name: /^Menu/ }).tap(); let d = meera.getByRole('dialog', { name: 'Menu' }); await sits(meera);
   await d.getByRole('link', { name: 'People' }).tap(); await meera.getByRole('heading', { name: 'People', level: 1 }).waitFor(); await d.waitFor({ state: 'detached' }); assert.match(await meera.locator('.menu-tab').getAttribute('class'), /active/); step('the menu opens the other pages, closes itself and stays lit');
   await meera.getByRole('button', { name: /^Menu/ }).tap(); await d.getByRole('button', { name: 'Search' }).tap(); await meera.getByLabel('Search everything').fill('bloom'); await meera.locator('.found').getByRole('link', { name: /Bloom Cafe/ }).tap(); await meera.getByRole('heading', { name: 'Bloom Cafe', level: 1 }).waitFor(); step('search opens from the menu');

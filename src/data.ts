@@ -264,8 +264,12 @@ export async function claimInvite(db: Firestore, uid: string, i: PersonFields & 
   b.delete(doc(db, 'invites', i.email));
   await b.commit();
 }
-/** A person's own picture, already shrunk to a small square. Empty removes it. */
-export const setPhoto = (db: Firestore, id: string, photo: string) => updateDoc(doc(db, 'users', id), { photo });
+/** A person's own picture, as a small square for lists and a large one to look at. Empty removes both. */
+export async function setPhoto(db: Firestore, id: string, small: string, large = '') {
+  const b = writeBatch(db), ref = doc(db, 'photos', id); b.update(doc(db, 'users', id), { photo: small });
+  if (small && large) b.set(ref, { small, large }); else b.delete(ref);
+  await b.commit();
+}
 export async function updatePerson(db: Firestore, before: Person, f: PersonFields) {
   await updateDoc(doc(db, 'users', before.id), { ...f, ...gone(before) });
   if (before.active && !f.active) {

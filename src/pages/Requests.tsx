@@ -17,13 +17,13 @@ export function AnswerButtons({ r, onDone, later }: { r: JoinRequest; onDone?: (
 }
 export function RequestCard({ r }: { r: JoinRequest }) {
   const { find } = useSession();
-  return <li className="request"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} /><div className="lead"><p><b>{r.fromName}</b> {ask(r)}: <b>{r.projectName}</b></p><p className="soft meta"><span>Asked {ago(r.createdAt)}</span></p>{r.message && <blockquote>{r.message}</blockquote>}</div><AnswerButtons r={r} /></li>;
+  return <li className="request"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} open /><div className="lead"><p><b>{r.fromName}</b> {ask(r)}: <b>{r.projectName}</b></p><p className="soft meta"><span>Asked {ago(r.createdAt)}</span></p>{r.message && <blockquote>{r.message}</blockquote>}</div><AnswerButtons r={r} /></li>;
 }
 /** Tells a manager about a new brand, or an employee about a brand their manager put them on. */
 function GivenPopup({ list }: { list: JoinRequest[] }) {
   const { find } = useSession(); const { act, busy } = useAct(); const go = useNavigate(); const r = list[0]; const own = r.kind === 'own';
   const seen = (then?: () => void) => act(() => markSeen(db, r)).then((x) => { if (x.ok) then?.(); });
-  return <Dialog title={own ? 'A new brand for you' : 'You are on a new brand'} onClose={() => void seen()}><div className="body popup"><p className="from"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} /><span><b>{r.fromName}</b> {own ? 'made you the manager of' : 'put you on the team for'}</span></p>
+  return <Dialog title={own ? 'A new brand for you' : 'You are on a new brand'} onClose={() => void seen()}><div className="body popup"><p className="from"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} open /><span><b>{r.fromName}</b> {own ? 'made you the manager of' : 'put you on the team for'}</span></p>
     <div className="given"><BrandMark id={r.projectId} name={r.projectName} /><h3>{r.projectName}</h3></div><p className="soft">{own ? 'Choose your team, then plan the month.' : 'Your tasks for this brand will show in My tasks.'}</p></div><footer className="left"><Btn look="main" disabled={busy} onClick={() => void seen(() => go(`/projects/${r.projectId}`))}>Open brand</Btn><Btn look="quiet" disabled={busy} onClick={() => void seen()}>Later</Btn></footer></Dialog>;
 }
 /** Opens by itself when someone asks for you, or puts you on a brand. */
@@ -33,7 +33,7 @@ export function RequestPopup() {
   const key = (r: JoinRequest) => `${r.projectId}:${r.createdAt?.toMillis()}`;
   const r = incoming.find((x) => !later.includes(key(x))); if (!r) return given.length ? <GivenPopup key={given[0].projectId} list={given} /> : null;
   const wait = () => { const l = [...later, key(r)]; setLater(l); sessionStorage.setItem('later', JSON.stringify(l)); };
-  return <Dialog key={key(r)} title="Someone needs you" onClose={wait}><div className="body popup"><p className="from"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} /><span><b>{r.fromName}</b> {ask(r)}</span></p>
+  return <Dialog key={key(r)} title="Someone needs you" onClose={wait}><div className="body popup"><p className="from"><Avatar id={r.fromId} name={r.fromName} dept={find(r.fromId)?.departmentId} open /><span><b>{r.fromName}</b> {ask(r)}</span></p>
     <h3>{r.projectName}</h3>{r.message && <blockquote>{r.message}</blockquote>}</div><footer className="left"><AnswerButtons r={r} later={wait} /></footer></Dialog>;
 }
 export function AnsweredRows({ list }: { list: JoinRequest[] }) {

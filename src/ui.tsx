@@ -5,13 +5,20 @@ import { Glide } from './motion';
 import { BRAND, dueText, daysUntil, health, monthName, monthOf, ownerNames, progress, roleText, stageText, sumMade, thisMonth, trouble } from './lib';
 import { useProjects } from './queries';
 import { isOwn } from './work';
+import { PhotoDialog } from './photo';
 import { useProblems, useSession } from './state';
 import type { Person, Project } from './types';
 
 const HUES: Record<string, string> = { hr: 'a', design: 'c', social: 'd', web: 'e', performance: 'f', seo: 'g' };
-export function Avatar({ id, name, dept, size = 'm' }: { id?: string; name: string; dept?: string | null; size?: 's' | 'm' | 'l' | 'xl' }) {
+/** A face that opens its picture when pressed. `over` lies on top of a face that is inside a link, where a button cannot be. */
+export function Face({ id, name, over, children }: { id: string; name: string; over?: boolean; children?: ReactNode }) {
+  const { find } = useSession(), [open, setOpen] = useState(false), small = find(id)?.photo; if (!small) return children;
+  return <><button type="button" className={over ? 'face over' : 'face'} aria-label={`See ${name}'s picture`} title="See the picture" onClick={() => setOpen(true)}>{children}</button>{open && <PhotoDialog id={id} name={name} small={small} onClose={() => setOpen(false)} />}</>;
+}
+/** With `open`, pressing it shows the picture large. Leave it out inside a link or a button. */
+export function Avatar({ id, name, dept, size = 'm', open }: { id?: string; name: string; dept?: string | null; size?: 's' | 'm' | 'l' | 'xl'; open?: boolean }) {
   const { find } = useSession(); const photo = id && find(id)?.photo;
-  if (photo) return <img className={`avatar ${size}`} src={photo} alt="" draggable={false} />;
+  if (photo) { const pic = <img className={`avatar ${size}`} src={photo} alt="" draggable={false} />; return open ? <Face id={id} name={name}>{pic}</Face> : pic; }
   const w = name.split(/\s+/); const t = (w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '');
   return <span className={`avatar ${size} hue-${HUES[dept ?? ''] ?? 'z'}`} aria-hidden="true">{t.toUpperCase()}</span>;
 }

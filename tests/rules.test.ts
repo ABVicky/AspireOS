@@ -437,7 +437,9 @@ describe('gaps found in review stay closed', () => {
   });
   test('people set only their own picture; management can only remove one', async () => {
     const pic = 'data:image/jpeg;base64,/9j/4AAQ+w=='; const mine = (who: string, id: string, photo: unknown) => updateDoc(doc(as(who), 'users', id), { photo });
-    await yes(data.setPhoto(as('zoya'), 'zoya', pic)); await no(mine('harsh', 'zoya', pic)); await no(mine('meera', 'zoya', pic + 'AA'));
+    await yes(data.setPhoto(as('zoya'), 'zoya', pic, pic + 'AAAA')); const big = (who: string, id = 'zoya') => doc(as(who), 'photos', id); expect((await yes(getDoc(big('harsh')))).data()!.large).toBe(pic + 'AAAA'); await no(getDocs(collection(as('harsh'), 'photos')));
+    for (const who of ['harsh', 'sameer', 'meera']) await no(setDoc(big(who), { small: pic, large: pic })); for (const bad of [{ small: pic + 'BB', large: pic }, { small: pic, large: 'https://example.com/a.jpg' }, { small: pic, large: 'data:image/jpeg;base64,' + 'A'.repeat(150000) }, { small: pic, large: pic, note: 'x' }, { large: pic }]) await no(setDoc(big('zoya'), bad)); await no(deleteDoc(big('harsh')));
+    await yes(data.setPhoto(as('zoya'), 'zoya', '')); expect((await yes(getDoc(big('harsh')))).exists()).toBe(false); await yes(data.setPhoto(as('zoya'), 'zoya', pic, pic)); await yes(deleteDoc(big('meera'))); await no(mine('harsh', 'zoya', pic)); await no(mine('meera', 'zoya', pic + 'AA'));
     for (const bad of ['https://example.com/a.jpg', 'data:image/svg+xml;base64,AAAA', 5, 'data:image/jpeg;base64,' + 'A'.repeat(40000)]) await no(mine('zoya', 'zoya', bad));
     await no(updateDoc(doc(as('zoya'), 'users', 'zoya'), { photo: '', jobTitle: 'Boss' })); await no(updateDoc(doc(as('zoya'), 'users', 'zoya'), { role: 'management' }));
     const z = await person('zoya'); await yes(updateDoc(doc(as('meera'), 'users', 'zoya'), { jobTitle: z.jobTitle })); await yes(mine('meera', 'zoya', ''));

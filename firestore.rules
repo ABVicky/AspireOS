@@ -83,6 +83,15 @@ service cloud.firestore {
         // Nobody can lock themselves out or change their own role.
         && (id != uid() || !changed().hasAny(['role', 'active']));
     }
+    // The large copy of someone's picture, read only when it is opened. `small` says which picture it belongs to.
+    match /photos/{id} {
+      allow get: if isActive();
+      allow create, update: if isActive() && id == uid() && request.resource.data.keys().hasOnly(['small', 'large'])
+        && request.resource.data.small != '' && picture(request.resource.data.small)
+        && request.resource.data.small == getAfter(/databases/$(db)/documents/users/$(id)).data.photo
+        && request.resource.data.large is string && request.resource.data.large.size() <= 150000 && request.resource.data.large[0:23] == 'data:image/jpeg;base64,';
+      allow delete: if isManagement() || (isActive() && id == uid());
+    }
     function picture(v) { return v is string && v.size() <= 40000 && (v == '' || v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
     function matchesInvite(d) {
       let i = get(/databases/$(db)/documents/invites/$(request.auth.token.email)).data;

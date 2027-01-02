@@ -7,11 +7,22 @@ const read = async (file: File): Promise<{ img: CanvasImageSource; w: number; h:
 const SIDE = 176;
 const square = () => { const c = document.createElement('canvas'); c.width = c.height = SIDE; const g = c.getContext('2d', { willReadFrequently: true })!; g.imageSmoothingQuality = 'high'; return { c, g }; };
 
-/** Crops a picture of a person to a small square, so it loads fast and fits the free plan. */
-export async function shrinkPhoto(file: File) {
-  const { img, w, h, free } = await read(file), { c, g } = square(), side = Math.min(w, h);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, SIDE, SIDE); g.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, SIDE, SIDE); free();
-  return c.toDataURL('image/jpeg', .82);
+/** A chosen picture, ready to be framed. `url` must be given back with URL.revokeObjectURL. */
+export interface Opened { url: string; w: number; h: number }
+/** The square part to keep, in the picture's own pixels. */
+export interface Cut { x: number; y: number; side: number }
+/** Opens a picture at a size every phone can move around smoothly. */
+export async function openPhoto(file: File): Promise<Opened> {
+  const { img, w, h, free } = await read(file), k = Math.min(1, 2000 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); free();
+  const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', .93)); if (!b) throw new Error('That picture could not be opened. Try another one.');
+  return { url: URL.createObjectURL(b), w: c.width, h: c.height };
+}
+/** Cuts out the chosen square twice: small for every list, so it loads fast, and large for looking at it up close. Both fit the free plan. */
+export async function cutPhoto({ url }: Opened, { x, y, side }: Cut) {
+  const img = new Image(); img.src = url; await img.decode();
+  const at = (size: number, most: number) => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(img, x, y, side, side, 0, 0, size, size); let out = ''; for (const q of [.86, .78, .66, .5, .35]) { out = c.toDataURL('image/jpeg', q); if (out.length <= most) break; } return out; };
+  return { small: at(SIDE, 40_000), large: at(640, 150_000) };
 }
 /** Fits a whole logo into a small square, with nothing cut off. The space around it matches the logo's own background. */
 export async function shrinkLogo(file: File) {
