@@ -3,7 +3,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useMemo, useRef,
 import { Link } from 'react-router-dom';
 import { askDiscard, useDraft } from './draft';
 import { Glide } from './motion';
-import { BRAND, brandHealth, dueText, daysUntil, healthText, monthName, monthOf, ownerNames, progress, roleText, sumMade, thisMonth, type Health } from './lib';
+import { BRAND, brandHealth, dueText, daysUntil, healthText, monthName, monthOf, names, ownerNames, progress, roleText, sumMade, thisMonth, toggle, type Health } from './lib';
 import { useProjects } from './queries';
 import { isOwn } from './work';
 import { PhotoDialog } from './photo';
@@ -19,10 +19,12 @@ export function Face({ id, name, over, children }: { id: string; name: string; o
 /** The letters shown when someone has no picture. */
 export const initials = (name: string) => { const w = name.split(/\s+/); return ((w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
 /** With `open`, pressing it shows the picture large. Leave it out inside a link or a button. */
+/** The colour class of a department, also used behind its people's cards. */
+export const deptHue = (dept?: string | null) => `hue-${HUES[dept ?? ''] ?? 'z'}`;
 export function Avatar({ id, name, dept, size = 'm', open }: { id?: string; name: string; dept?: string | null; size?: 's' | 'm' | 'l' | 'xl'; open?: boolean }) {
   const { find } = useSession(); const photo = id && find(id)?.photo;
   if (photo) { const pic = <img className={`avatar ${size}`} src={photo} alt="" draggable={false} />; return open ? <Face id={id} name={name}>{pic}</Face> : pic; }
-  return <span className={`avatar ${size} hue-${HUES[dept ?? ''] ?? 'z'}`} aria-hidden="true">{initials(name)}</span>;
+  return <span className={`avatar ${size} ${deptHue(dept)}`} aria-hidden="true">{initials(name)}</span>;
 }
 /** A brand's own mark: its logo, or its first letters. Finds the logo by `id`, or by name. With `v`, a line around it shows how much of the work is done. */
 export function BrandMark({ name, id, logo, v, size = 'm' }: { name: string; id?: string | null; logo?: string; v?: number; size?: 's' | 'm' | 'l' }) {
@@ -33,10 +35,15 @@ export function BrandMark({ name, id, logo, v, size = 'm' }: { name: string; id?
 }
 /** How much of this month's work is done, from 0 to 1. */
 export const part = (p: Project) => { const x = sumMade(monthOf(p)), { total, done } = progress(p); return x.size ? x.done / x.size : total ? done / total : 0; };
+/** A bright colour for a picture that is always beside its name. Set with `data-c`; style.css has the values. */
+export type Hue = 'pink' | 'blue' | 'aqua' | 'violet' | 'amber' | 'orange' | 'green' | 'slate';
+const OUT_HUE: Record<string, Hue> = { stories: 'pink', reels: 'violet', posts: 'blue', designs: 'aqua', campaigns: 'orange', seo: 'green', website: 'slate', shoots: 'amber' };
+/** The colour of a type of deliverable. Its bar uses the same one. */
+export const outHue = (id: string): Hue => OUT_HUE[id] ?? 'violet';
 const OUT_ICON: Record<string, LucideIcon> = { stories: CircleDashed, reels: Clapperboard, posts: Image, designs: Palette, campaigns: Megaphone, seo: SearchCheck, website: Globe, shoots: Camera };
 /** The sign for something a brand gets every month. Always beside its name. */
-export function OutputMark({ id }: { id: string }) { const I = isOwn(id) || id === 'other' ? Package : OUT_ICON[id]; return I ? <I size={18} strokeWidth={2.1} aria-hidden="true" /> : null; }
-/** Done, then planned, then what still has to be planned. The words beside it say the same. */
+export function OutputMark({ id }: { id: string }) { const I = isOwn(id) || id === 'other' ? Package : OUT_ICON[id]; return I ? <I size={18} strokeWidth={2.1} data-c={outHue(id)} aria-hidden="true" /> : null; }
+/** Done in the full colour, then planned in a light one, then what still has to be planned. Takes the colour of the `data-c` around it. The words beside it say the same. */
 export const TwoBar = ({ size, planned, done }: { size: number; planned: number; done: number }) => <span className="two" aria-hidden="true"><i className="k-plan" style={{ '--v': size ? planned / size : 0 } as CSSProperties} /><i className="k-done" style={{ '--v': size ? done / size : 0 } as CSSProperties} /></span>;
 const GLYPH: Record<string, [string, ReactNode]> = {
   Instagram: ['#c13584', <g key="i" fill="none" stroke="#fff" strokeWidth="2"><rect x="5" y="5" width="14" height="14" rx="4.5" /><circle cx="12" cy="12" r="3.2" /><path d="M16 8h.01" strokeLinecap="round" /></g>],
@@ -128,6 +135,11 @@ export function DueChip({ date }: { date: string }) {
 }
 const HEALTH: Record<Health, [string, LucideIcon]> = { behind: ['behind', TriangleAlert], unplanned: ['unplanned', CalendarX], risk: ['risk', ClockAlert], ok: ['active', CirclePlay], idle: ['completed', CircleCheckBig] };
 /** How a brand's month is going. `why` adds the reason beside it. */
+/** Only the picture of a brand's status, for narrow lists. Nothing when it is on track. */
+export function StageMark({ p }: { p: Project }) {
+  const h = brandHealth(p), [c, I] = HEALTH[h.health]; if (h.health === 'ok' || h.health === 'idle') return null;
+  return <span className={`stage-mark ${c}`}><I size={15} strokeWidth={2.4} aria-hidden="true" /><span className="sr">{healthText[h.health]}</span></span>;
+}
 export function StageTag({ p, why }: { p: Project; why?: boolean }) {
   const h = brandHealth(p), [c, I] = HEALTH[h.health];
   return <><span className={`tag ${c}`} title={h.why || undefined}><I size={15} strokeWidth={2.4} aria-hidden="true" />{healthText[h.health]}</span>{why && h.why && <span className="soft">{h.why}</span>}</>;
@@ -154,6 +166,21 @@ export function ProjectCards({ list }: { list: Project[] }) {
     <span className="pcard-state"><StageTag p={p} /></span>
     <MonthLine p={p} /><span className="pcard-end"><span className="soft">{ownerNames(p)}</span><Faces p={p} /></span></Link></li>)}</Glide>;
 }
+/** A small field that opens a list with tick boxes, for choosing one or more people in a row of a table. `value` keeps the order they were picked in. */
+export function WhoPick({ label, list, value, set, off, bad }: { label: string; list: Person[]; value: string[]; set: (ids: string[]) => void; off?: boolean; bad?: boolean }) {
+  const { me } = useSession(), id = useId(), field = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), [at, setAt] = useState<CSSProperties | null>(null);
+  const first = (x: string) => list.find((p) => p.id === x)?.name.split(' ')[0] ?? 'Unknown', one = value.length === 1 ? list.find((p) => p.id === value[0]) : undefined;
+  const says = one ? `${one.name}${one.id === me.id ? ' (you)' : ''}` : value.length ? names(value.map(first)) : 'Choose people';
+  // The list floats above the window, so it is placed by hand: under the field, or over it when there is more room there.
+  const place = () => { const r = field.current!.getBoundingClientRect(), wide = Math.min(Math.max(r.width, 264), innerWidth - 16), under = innerHeight - r.bottom - 12, over = r.top - 12, up = under < 240 && over > under; setAt({ width: wide, left: Math.max(8, Math.min(r.left, innerWidth - wide - 8)), maxHeight: Math.min(340, up ? over : under), ...(up ? { top: 'auto', bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4, bottom: 'auto' }) }); };
+  useEffect(() => { if (!at) return; const shut = (e: Event) => { if (!(e.target instanceof Node && pop.current?.contains(e.target))) pop.current?.hidePopover(); }; addEventListener('scroll', shut, true); addEventListener('resize', shut); return () => { removeEventListener('scroll', shut, true); removeEventListener('resize', shut); }; }, [at]);
+  return <><button ref={field} type="button" className={`who-field${value.length ? '' : ' none'}`} popoverTarget={id} disabled={off} aria-label={`${says}. ${label}`} title={value.length > 1 ? value.map((x) => list.find((p) => p.id === x)?.name).join(', ') : undefined} aria-invalid={bad || undefined}>{says}</button>
+    <div ref={pop} id={id} popover="auto" role="group" aria-label={`People: ${label}`} className="who-list" style={at ?? undefined} onBeforeToggle={(e) => { if (e.newState === 'open') place(); }} onToggle={(e) => { if (e.newState === 'closed') setAt(null); }}
+      // Enter closes the list. Otherwise it would send the form.
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); pop.current?.hidePopover(); } }}>{at && list.map((p) => <label key={p.id}><input type="checkbox" checked={value.includes(p.id)} onChange={() => set(toggle(value, p.id))} />{p.name}{p.id === me.id ? ' (you)' : ''}</label>)}</div></>;
+}
+/** Says that a deliverable given to several people still counts once. */
+export const SharedNote = ({ what, first, n }: { what: string; first: string; n: number }) => <span className="hint shared-note">{n} people get this task. It counts as one {what.toLowerCase()}, with {first}.</span>;
 /** Searchable staff list used wherever someone has to be chosen. */
 /** Chooses one person. With a list as `value`, chooses several, and pressing someone again takes them off. */
 export function PeoplePicker({ people, value, onChange, note, focus = true }: { focus?: boolean; people: Person[]; value: string | string[]; onChange: (id: string) => void; note?: (p: Person) => string }) {

@@ -1,4 +1,4 @@
-import { collection, collectionGroup, getCountFromServer, getDocs, limit, orderBy, query, where, type QueryFieldFilterConstraint } from 'firebase/firestore';
+import { collection, collectionGroup, getDocs, limit, orderBy, query, where, type QueryFieldFilterConstraint } from 'firebase/firestore';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { db } from './firebase';
 import { addMonths, errorText, OPEN, taskKey, taskRights, today } from './lib';
@@ -52,13 +52,6 @@ function useTasksFor(personId: string | null, months: number, on?: string) {
 }
 /** Tasks of everyone who reports to the signed-in manager. */
 export function useTeamTasks(on = true, months = RECENT, day?: string) { const { me } = useSession(); return useWork(on && me.role === 'manager' ? `teamtasks:${me.id}` : null, [where('assigneeManagerIds', 'array-contains', me.id)], months, day); }
-/** How many shared tasks the agency finished since a day. Counted by the database, which costs one read instead of one for each task. Management only.
- * `again`: counts once more when this changes. */
-export function useFinishedCount(day: string | null, again: unknown) {
-  const [n, setN] = useState<number | null>(null);
-  useEffect(() => { if (!day) return; let on = true; getCountFromServer(query(tasks(), doneSince(day))).then((r) => { if (on) setN(r.data().count); }, (e) => console.error(e)); return () => { on = false; }; }, [day, again]);
-  return n;
-}
 /** Brand tasks read for search, kept for five minutes, so searching again costs nothing. */
 const read = new Map<string, { at: number; job: Promise<Task[]> }>(), KEEP = 5 * 60_000;
 const once = (key: string, get: () => Promise<Task[]>) => { const x = read.get(key); if (x && Date.now() - x.at < KEEP) return x.job; const job = get(); read.set(key, { at: Date.now(), job }); job.catch(() => read.delete(key)); return job; };

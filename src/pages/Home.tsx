@@ -4,16 +4,14 @@ import { Link } from 'react-router-dom';
 import { addTask } from '../data';
 import { useDraft } from '../draft';
 import { db } from '../firebase';
-import { ago, AGENCY, byUrgency, canOwn, dayText, daysUntil, hello, inReview, iso, isPost, monthName, needsCare, ownerNames, PRIORITIES, sumMade, taskRights, thisMonth, today, toFinish, toPlan, type Made, taskKey } from '../lib';
-import { calm, Glide, Slide, Curves, useIntro } from '../motion';
-import { useActivity, useFinishedCount, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
+import { byUrgency, canOwn, dayText, daysUntil, hello, inReview, iso, isPost, monthName, needsCare, ownerNames, PRIORITIES, taskRights, thisMonth, today, toFinish, toPlan, taskKey } from '../lib';
+import { calm, CountUp, Glide, Slide, Curves, useIntro } from '../motion';
+import { useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
 import { count, ofDue, spanOf } from '../review';
 import { useAct, useSession } from '../state';
 import type { Person, Project, Task } from '../types';
-import { Avatar, BrandMark, Btn, Empty, fill, Load, PageTitle, Panel, part, PlatformMark, Problem, Skeleton, StageTag } from '../ui';
-import { outputsIn, PLATFORMS } from '../work';
+import { Avatar, BrandMark, Btn, fill, Load, PageTitle, Panel, part, Problem, Skeleton, StageTag, type Hue } from '../ui';
 import { Welcome } from './Guide';
-import { Outputs } from './Month';
 import { AnsweredRows, RequestCard } from './Requests';
 import { ReviewPanel } from './Review';
 import { AskPanel, DailyCheck } from './RewardBits';
@@ -38,7 +36,7 @@ export function Home() {
   const P = projects.list; const name = me.name.split(' ')[0];
   const live = P.filter((p) => p.stage === 'active'), own = live.filter((p) => p.ownerIds.includes(me.id)); const hasTeam = people.some((x) => x.active && x.managerIds.includes(me.id));
   // Brands that cannot move on until this person does something.
-  const wait = (boss ? live.flatMap((p): [Project, string, string, string][] => p.ownerIds.every((i) => find(i)?.active === false) ? [[p, 'Its manager has left. Add another one.', 'Add a manager', '']] : [])
+  const wait = (boss ? live.flatMap((p): [Project, string, string, string][] => p.ownerIds.every((i) => find(i)?.active === false) ? [[p, 'Its manager has left. Add another one.', 'Add a manager', '?tab=about']] : [])
     : own.flatMap((p): [Project, string, string, string][] => p.memberIds.length === 1 && hasTeam ? [[p, 'No team has been chosen yet.', 'Choose your team', '']] : toPlan(p) ? [[p, `Nothing is planned for ${monthName(toPlan(p))} yet.`, 'Plan the month', '']] : []));
   const n = incoming.length + wait.length;
   const todo = mine.data.filter(toFinish), check = own.reduce((s, p) => s + inReview(p).length, 0), post = live.flatMap((p) => Object.values(p.tasks)).filter((t) => t.d === today() && isPost(t.k) && !t.p).length, late = todo.filter((t) => t.dueDate < today()).length, due = todo.filter((t) => t.dueDate === today()).length;
@@ -51,35 +49,36 @@ export function Home() {
       <Slide className="week" role="group" aria-label={boss ? 'Work due across the agency' : manager ? 'Work due in your team' : 'Your work by day'}>{slots.map((s) => <DayButton key={s} slot={s} on={!loading && s === slot} tasks={loading ? [] : tasks.filter(inSlot(s))} onPick={() => setPicked(s)} />)}</Slide></section>
     {add && <TaskDialog p={null} pick forId={me.id} onClose={() => setAdd(false)} />}{error && <Problem>{error}</Problem>}
     {loading ? <Skeleton /> : <>
-      <Glance tasks={tasks} brands={live} many={boss || manager} boss={boss} />
-      {n > 0 && <Panel id="waiting" title="Waiting for you" turn side={<span className="count">{n}</span>}>
+      <Glance first={intro} tasks={tasks} brands={live} many={boss || manager} boss={boss} />
+      <div className="cols home"><div><div className="needs">{n > 0 && <Panel id="waiting" title="Waiting for you" turn side={<span className="count">{n}</span>}>
         {incoming.length > 0 && <ul className="requests">{incoming.map((r) => <RequestCard key={r.projectId} r={r} />)}</ul>}
         {wait.length > 0 && <ul className="rows">{(allWait ? wait : wait.slice(0, 5)).map(([p, why, act, to]) => <li key={p.id} className="flat"><BrandMark id={p.id} name={p.name} /><span className="lead"><b>{p.name}</b><span className="soft">{why}</span></span><Link className="btn main small" to={`/projects/${p.id}${to}`}>{act}</Link></li>)}</ul>}{wait.length > 5 && <p className="pad"><Btn small look="quiet" onClick={() => setAllWait(!allWait)}>{allWait ? 'Show fewer' : `Show all ${wait.length}`}</Btn></p>}
       </Panel>}
       <ReviewPanel list={own} />
-      <DailyCheck /><AskPanel />
+      <AskPanel /><DailyCheck /></div>
       {answered.length > 0 && <Panel title="Answers to your requests"><AnsweredRows list={answered} /></Panel>}
-      <div className="cols home"><div>{day}{(boss || own.length > 0) && <AtRisk list={boss ? live : own} all={boss} />}{boss && <Managers list={live} tasks={tasks} />}{manager && <Live />}{!boss && !manager && <MyMonth tasks={mine.data} />}</div><div>{manager && <Team tasks={team.data} />}{!boss && live.some((p) => !p.ownerIds.includes(me.id)) && <MyBrands list={live.filter((p) => !p.ownerIds.includes(me.id))} helping={own.length > 0} />}<Places tasks={tasks} all={boss || manager} />{boss && <Live n={5} />}</div></div>
+        {day}{(boss || own.length > 0) && <AtRisk list={boss ? live : own} all={boss} told={wait.map(([p]) => p.id)} />}</div><div>{boss && <Managers list={live} tasks={tasks} />}{manager && <Team tasks={team.data} />}{!boss && live.some((p) => !p.ownerIds.includes(me.id)) && <MyBrands list={live.filter((p) => !p.ownerIds.includes(me.id))} helping={own.length > 0} />}</div></div>
       <Welcome />
     </>}</>;
 }
-/** The state of things in six numbers, the ones to act on first. Each one opens the work behind it. */
-function Glance({ tasks, brands, many, boss }: { tasks: Task[]; brands: Project[]; many: boolean; boss: boolean }) {
+/** The state of things in four numbers, the ones to act on first. Each one opens the work behind it. */
+function Glance({ tasks, brands, many, boss, first }: { first: boolean; tasks: Task[]; brands: Project[]; many: boolean; boss: boolean }) {
   const o = tasks.filter(open), all = many ? '?who=all&' : '?', late = o.filter(inSlot('late')).length, soon = o.filter((t) => { const n = daysUntil(t.dueDate); return n >= 0 && n < 7; }).length, m = thisMonth();
-  // The same sums as the dashboard. Management has only open tasks loaded here, so its work due comes from the brands' own lists, and the database counts what was finished.
-  const s = spanOf('month', today()), name = monthName(m).split(' ')[0], x = count(tasks, s), work = brands.flatMap((p) => Object.values(p.tasks)).filter((t) => t.d.startsWith(m)), counted = useFinishedCount(boss ? s.from : null, o.length);
-  const due = boss ? { due: work.length, dueDone: work.filter((t) => t.s === 'done').length } : x, done = boss ? counted ?? '-' : x.done;
-  const l: [string, number | string, string, string, boolean?][] = [['Due today', o.filter(inSlot(today())).length, `/tasks${all}show=today`, 'still to finish'], ['Late', late, `/tasks${all}show=late`, late ? 'past the due date' : 'nothing is late', late > 0], ['Waiting for approval', o.filter((t) => t.status === 'review').length, `/tasks${all}show=review`, 'under review'], ['Due in 7 days', soon, `/tasks${all}show=week`, 'counting today'], [`${boss ? 'Brand work due' : 'Due'} in ${name}`, ofDue(due), '/dashboard', due.due ? 'finished' : 'nothing is due'], [`Finished in ${name}`, done, '/dashboard', 'whenever it was due']];
-  return <section className="glance panel" aria-label="At a glance"><ul>{l.map(([k, n, to, note, bad]) => <li key={k}><Link to={to.replace(/[?&]$/, '')}><span>{k}</span><strong className={bad ? 'late-text' : ''}>{n}</strong><span className="soft">{note}</span></Link></li>)}</ul></section>;
+  // The same sums as the dashboard. Management has only open tasks loaded here, so its work due comes from the brands' own lists.
+  const s = spanOf('month', today()), name = monthName(m).split(' ')[0], x = count(tasks, s), work = brands.flatMap((p) => Object.values(p.tasks)).filter((t) => t.d.startsWith(m));
+  const due = boss ? { due: work.length, dueDone: work.filter((t) => t.s === 'done').length } : x;
+  const l: [string, number | string, string, string, Hue?, boolean?][] = [['Late', late, `/tasks${all}show=late`, late ? 'past the due date' : 'nothing is late', undefined, late > 0], ['Waiting for approval', o.filter((t) => t.status === 'review').length, `/tasks${all}show=review`, 'under review', 'amber'], ['Due in 7 days', soon, `/tasks${all}show=week`, 'counting today', 'blue'], [`${boss ? 'Brand work due' : 'Due'} in ${name}`, ofDue(due), '/dashboard', due.due ? 'finished' : 'nothing is due', 'violet']];
+  return <section className="glance panel" aria-label="At a glance"><ul>{l.map(([k, n, to, note, c, bad]) => <li key={k}><Link to={to.replace(/[?&]$/, '')}><span>{k}</span><strong className={bad ? 'late-text' : ''} data-c={c}><CountUp value={n} from0={first} /></strong><span className="soft">{note}</span></Link></li>)}</ul></section>;
 }
 function DayButton({ slot, on, tasks, onPick }: { slot: string; on: boolean; tasks: Task[]; onPick: () => void }) {
   const left = tasks.filter(open); const d = slot.length === 10 ? new Date(`${slot}T12:00`) : null;
   const top = d ? slot === today() ? 'Today' : d.toLocaleDateString('en-IN', { weekday: 'short' }) : slot === 'late' ? 'Late' : 'Later';
-  const count = `${left.length} ${left.length === 1 ? 'task' : 'tasks'} to finish`;
+  const high = (t: Task) => t.priority === 'urgent' || t.priority === 'high', most = left.filter(high).length;
   const label = left.length ? `${left.length} ${left.length === 1 ? 'task' : 'tasks'}` : tasks.length ? 'All done' : 'No tasks';
+  const says = `${label}${left.length ? ' to finish' : ''}${most ? `, ${most} high or urgent` : ''}`;
   const Sign = slot === 'late' ? TriangleAlert : ArrowRight; // Late and Later are not dates, so a sign stands where the date would be.
-  return <button type="button" className={`daycell ${slot === 'late' ? 'late' : ''}`} aria-pressed={on} aria-label={`${top}${d ? ` ${d.getDate()}` : ''}, ${label}${left.length ? ' to finish' : ''}${d ? `, ${dayText(slot)}` : ''}`} title={count} onClick={onPick}>
-    <span>{top}</span>{' '}<b>{d ? d.getDate() : <Sign size={23} strokeWidth={2.3} aria-hidden="true" />}</b>{' '}<span className="day-n-tasks">{label}</span></button>;
+  return <button type="button" className={`daycell ${slot === 'late' ? 'late' : ''}`} aria-pressed={on} aria-label={`${top}${d ? ` ${d.getDate()}` : ''}, ${says}${d ? `, ${dayText(slot)}` : ''}`} title={says} onClick={onPick}>
+    <span>{top}</span>{' '}<b>{d ? d.getDate() : <Sign size={23} strokeWidth={2.3} aria-hidden="true" />}</b>{' '}<span className="pips">{[...left].sort((a, b) => Number(high(b)) - Number(high(a))).slice(0, 5).map((t) => <i key={taskKey(t)} className={high(t) ? 'high' : ''} />)}{left.length > 5 && <em>+{left.length - 5}</em>}{!left.length && tasks.length > 0 && <em>Done</em>}</span></button>;
 }
 /** The chosen day's work. It slides in from the side that day is on. */
 function DayPanel({ tasks, slot, slots, many, projects }: { tasks: Task[]; slot: string; slots: string[]; many: boolean; projects: Project[] }) {
@@ -100,9 +99,9 @@ function QuickAdd({ date }: { date: string }) {
   return <form className="quick" onSubmit={save}><Plus size={20} aria-hidden="true" /><input aria-label="Add a task for yourself" placeholder={`Add something for yourself, due ${date === today() ? 'today' : dayText(date)}`} maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />{title.trim().length > 1 && <Btn type="submit" small look="main" disabled={busy}>Add</Btn>}</form>;
 }
 /** The five brands that need help soonest. The full month is on the Brands page. */
-function AtRisk({ list, all }: { list: Project[]; all: boolean }) {
-  const care = byUrgency(list).filter(needsCare), rest = care.length - 5;
-  return <Panel title="Brands that need attention" side={<Link className="no-wrap" to="/projects?view=month">{list.length === 1 ? 'See the month' : `See ${all ? 'all' : 'your'} ${list.length} brands`}</Link>}>{care.length ? <ul className="rows at-risk">{care.slice(0, 5).map((p) => <li key={p.id}><Link to={`/projects/${p.id}`}><BrandMark id={p.id} name={p.name} v={part(p)} /><span className="lead"><b>{p.name}</b><span className="soft">{ownerNames(p)}</span></span><span className="at-state"><StageTag p={p} why /></span></Link></li>)}</ul> : <p className="free">Every brand is on track.</p>}
+function AtRisk({ list, all, told }: { list: Project[]; all: boolean; told: string[] }) {
+  const care = byUrgency(list).filter((p) => needsCare(p) && !told.includes(p.id)), rest = care.length - 5; if (!care.length && told.length) return null; // Already under "Waiting for you".
+  return <Panel title="Brands that need attention" side={<Link className="no-wrap" to="/projects?view=month">{list.length === 1 ? 'See the month' : `See ${all ? 'all' : 'your'} ${list.length} brands`}</Link>}>{care.length ? <ul className="rows at-risk">{care.slice(0, 5).map((p) => <li key={p.id}><Link to={`/projects/${p.id}`}><BrandMark id={p.id} name={p.name} /><span className="lead"><b>{p.name}</b>{all && <span className="soft">{ownerNames(p)}</span>}</span><span className="at-state"><StageTag p={p} why /></span></Link></li>)}</ul> : <p className="free">Every brand is on track.</p>}
     {rest > 0 && <p className="pad"><Link to="/projects?show=trouble">See {rest} more</Link></p>}</Panel>;
 }
 /** Brands someone works on but does not manage. */
@@ -110,30 +109,13 @@ function MyBrands({ list, helping }: { list: Project[]; helping: boolean }) {
   const { me } = useSession();
   return <Panel title={helping ? 'Brands you help on' : 'Your brands'} side={<Link to="/projects">See all</Link>}><ul className="rows brands">{list.slice(0, 5).map((p) => { const all = Object.values(p.tasks).filter((t) => t.a === me.id && t.s !== 'done'), late = all.filter((t) => t.d < today()).length; return <li key={p.id}><Link to={`/projects/${p.id}`}><BrandMark id={p.id} name={p.name} v={part(p)} /><span className="lead"><b>{p.name}</b><span className="soft">{all.length ? `${all.length} open for you` : 'Nothing open for you'}</span></span>{late > 0 ? <span className="late-text">{late} late</span> : <ArrowRight size={18} aria-hidden="true" />}</Link></li>; })}</ul></Panel>;
 }
-/** What one person is making this month, by type. */
-function MyMonth({ tasks }: { tasks: Task[] }) {
-  const { me } = useSession();
-  const l = tasks.filter((t) => t.dueDate.startsWith(thisMonth())); const made = outputsIn(l.map((t) => t.kind)).map((o): Made => { const x = l.filter((t) => o.kinds.includes(t.kind)); return { o, want: 0, planned: x.length, done: x.filter((t) => !open(t)).length }; }).filter((x) => x.planned); if (!made.length) return null;
-  const all = sumMade(made);
-  return <Panel title={`Your ${monthName(thisMonth())}`} side={<span className="side-note"><span className="soft">{all.done} of {all.size} due are finished</span><Link to={`/people/${me.id}`}>See your dashboard</Link></span>}><Outputs made={made} /></Panel>;
-}
 /** Everyone who can be given a brand, the brands they have, and how their work is going. */
 function Managers({ list, tasks }: { list: Project[]; tasks: Task[] }) {
-  const { people, deptsName } = useSession(); const l = people.filter((x) => canOwn(x, people) && (x.role === 'manager' || list.some((p) => p.ownerIds.includes(x.id)))).map((x) => { const b = list.filter((p) => p.ownerIds.includes(x.id)), ids = new Set(b.map((p) => p.id)), o = tasks.filter((t) => open(t) && ids.has(t.projectId ?? '')); return { x, b, open: o.length, late: o.filter((t) => t.dueDate < today()).length }; }).sort((a, b) => b.late - a.late || b.b.length - a.b.length);
-  return <Panel title="Managers" side={<Link to="/people">{l.length > 5 ? `See all ${l.length}` : 'See everyone'}</Link>}><ul className="rows loads managers">{l.slice(0, 5).map(({ x, b, open: o, late }) => <li key={x.id}><Link to={`/people/${x.id}`}><Avatar id={x.id} name={x.name} dept={x.departmentId} /><span className="lead"><b>{x.name}</b><span className="soft">{deptsName(x)}</span></span><span className="marks">{b.slice(0, 4).map((p) => <span key={p.id} title={p.name}><BrandMark id={p.id} name={p.name} size="s" /></span>)}<span className={b.length ? 'sr' : 'soft'}>{b.length ? b.map((p) => p.name).join(', ') : 'No brands'}</span></span><Load n={`${o} open`} late={late} /></Link></li>)}</ul></Panel>;
-}
-/** Open work on each platform. Choose one to see its tasks. */
-function Places({ tasks, all }: { tasks: Task[]; all: boolean }) {
-  const rows = PLATFORMS.map((x) => [x, tasks.filter((t) => open(t) && t.platform === x)] as const).filter(([, l]) => l.length); if (!rows.length) return null;
-  return <Panel title="Work by platform"><ul className="rows places-list">{rows.map(([x, l]) => { const late = l.filter((t) => t.dueDate < today()).length; return <li key={x}><Link to={`/tasks?${all ? 'who=all&' : ''}platform=${x}`}><PlatformMark name={x} /><span className="lead"><b>{x}</b></span><Load n={`${l.length} open`} late={late} /></Link></li>; })}</ul></Panel>;
+  const { people } = useSession(); const l = people.filter((x) => canOwn(x, people) && (x.role === 'manager' || list.some((p) => p.ownerIds.includes(x.id)))).map((x) => { const b = list.filter((p) => p.ownerIds.includes(x.id)), ids = new Set(b.map((p) => p.id)), o = tasks.filter((t) => open(t) && ids.has(t.projectId ?? '')); return { x, b, open: o.length, late: o.filter((t) => t.dueDate < today()).length }; }).sort((a, b) => b.late - a.late || b.b.length - a.b.length);
+  return <Panel title="Managers" side={<Link to="/people">{l.length > 5 ? `See all ${l.length}` : 'See everyone'}</Link>}><ul className="rows loads managers">{l.slice(0, 5).map(({ x, b, open: o, late }) => <li key={x.id}><Link to={`/people/${x.id}`}><Avatar id={x.id} name={x.name} dept={x.departmentId} /><span className="lead"><b>{x.name}</b><span className="marks">{b.slice(0, 4).map((p) => <span key={p.id} title={p.name}><BrandMark id={p.id} name={p.name} size="s" /></span>)}<span className={b.length ? 'sr' : 'soft'}>{b.length ? b.map((p) => p.name).join(', ') : 'No brands'}</span></span></span><Load n={`${o} open`} late={late} /></Link></li>)}</ul></Panel>;
 }
 function Team({ tasks }: { tasks: Task[] }) {
   const { me, people } = useSession(); const team = people.filter((p) => p.managerIds.includes(me.id) && p.active); if (!team.length) return null;
   const load = (p: Person) => tasks.filter((t) => t.assigneeId === p.id && open(t)); const max = Math.max(1, ...team.map((p) => load(p).length));
   return <Panel id="team" title="Your team" side={<Link to="/tasks?who=all">See their tasks</Link>}><ul className="rows loads">{team.map((p) => { const o = load(p), late = o.filter((t) => t.dueDate < today()).length; return <li key={p.id}><Link to={`/people/${p.id}`}><Avatar id={p.id} name={p.name} dept={p.departmentId} /><span className="lead"><b>{p.name}</b><span className="bar" aria-hidden="true"><i style={fill(o.length / max)} /></span></span><Load n={o.length ? `${o.length} open` : 'Free'} late={late} /></Link></li>; })}</ul></Panel>;
-}
-/** What people are doing, as it happens. */
-function Live({ n = 7 }: { n?: number }) {
-  const { find } = useSession(); const a = useActivity(n);
-  return <Panel title="Recent activity" side={<Link to="/activity">See all</Link>}>{a.error ? <Problem>{a.error}</Problem> : !a.data.length ? <Empty>{a.loading ? 'Loading' : 'Nothing yet.'}</Empty> : <Glide as="ul" className="live">{a.data.map((x) => <li key={taskKey(x)} data-glide={taskKey(x)}><Avatar id={x.actorId} name={x.actorName} dept={find(x.actorId)?.departmentId} size="s" /><div><p><b>{x.actorName}</b> {x.text}</p><p className="soft">{x.projectName || AGENCY}, {ago(x.createdAt)}</p></div></li>)}</Glide>}</Panel>;
 }

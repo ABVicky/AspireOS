@@ -31,7 +31,7 @@ function Steps() {
 export const GuideDialog = ({ onClose }: { onClose: () => void }) => <Dialog title="How it works" onClose={onClose} wide><div className="body"><Steps /></div><footer><Btn look="main" onClick={onClose}>Close</Btn></footer></Dialog>;
 /** Shown on Home until the person closes it. */
 export function Welcome() {
-  const { me } = useSession(); const key = `welcome:${me.id}`; const [open, setOpen] = useState(() => !localStorage.getItem(key));
+  const { me } = useSession(); const key = `welcome:${me.id}`; const [open, setOpen] = useState(() => !localStorage.getItem(key)), [show, setShow] = useState(false);
   if (!open) return null;
-  return <section className="welcome" aria-label="How it works"><header><h2>Getting started</h2><button type="button" className="icon-btn" aria-label="Close this guide" onClick={() => { localStorage.setItem(key, '1'); setOpen(false); }}><X size={20} /></button></header><Steps /></section>;
+  return <section className="welcome" aria-label="How it works"><h2>New to Orbit?</h2><Btn small onClick={() => setShow(true)}>See how it works</Btn><button type="button" className="icon-btn" aria-label="Close this guide" onClick={() => { localStorage.setItem(key, '1'); setOpen(false); }}><X size={20} /></button>{show && <GuideDialog onClose={() => setShow(false)} />}</section>;
 }

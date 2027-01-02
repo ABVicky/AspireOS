@@ -49,7 +49,7 @@ export function AskPanel() {
   const answer = (a: Ask, yes: boolean, words = '') => act(async () => { const s = await getDoc(taskRef(db, { projectId: a.projectId, id: a.taskId })); await answerAsk(db, me, a, yes, words, s.exists() ? { ...s.data(), id: s.id } as Task : null); }, yes ? `New date agreed: ${a.title}` : 'Answer sent');
   if (!l.length) return null;
   return <Panel id="asks" title="Requests for more time" turn side={<span className="count">{l.length}</span>}><ul className="rows asks">{[...l].sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0)).map((a) => <li key={a.id} className="flat"><Avatar id={a.personId} name={a.personName} dept={find(a.personId)?.departmentId} />
-    <span className="lead"><b>{a.personName} needs until {dayText(a.want)}</b><span className="soft">{a.title}{a.projectName && `, ${a.projectName}`}. Due {dayText(a.due)}. {ago(a.createdAt)}</span><span>{a.why}</span></span>
+    <span className="lead"><b>{a.personName} needs until {dayText(a.want)}</b><span className="soft">{a.title}{a.projectName && `, ${a.projectName}`}. Due {dayText(a.due)}. Asked {ago(a.createdAt)}</span><span>{a.why}</span></span>
     <span className="btns"><Btn small look="main" disabled={busy} onClick={() => answer(a, true)}>Agree</Btn><Btn small disabled={busy} onClick={() => setNo(a)}>Say no</Btn></span></li>)}</ul>
     {no && <WordsDialog title="Say no" text={`${no.personName} will see your reason.`} label="Reason" action="Send answer" busy={busy} onClose={() => setNo(null)} save={async (w) => (await answer(no, false, w)).ok} />}</Panel>;
 }

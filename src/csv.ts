@@ -1,5 +1,5 @@
 import type { Person, Project, Task } from './types';
-import { isOwn, WORK, workOf } from './work';
+import { isOwn, outputsIn, WORK, workOf } from './work';
 
 /** The columns of a content calendar, in order. The same as the template people download. */
 export const COLUMNS = ['Sl. No.', 'Due Date', 'Purpose', 'Post Type', 'Reference', 'Status', 'Assigned to', 'Details'];
@@ -37,9 +37,16 @@ export function readDay(s: string, monthFirst = false): string {
   m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i.exec(t); return m ? day(+m[3], MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2]) : '';
 }
 /** One line of the file, ready to check. `skip` says why it starts switched off. `dead`: it cannot be added at all. */
-export interface Line { key: string; title: string; due: string; kind: string; platform: string; who: string; details: string; doing: boolean; skip: string; notes: string[]; dead: boolean }
+export interface Line { key: string; title: string; due: string; kind: string; platform: string; who: string[]; details: string; doing: boolean; skip: string; notes: string[]; dead: boolean }
 /** Two tasks with the same words, day and type are the same one. */
 export const sameTask = (title: string, due: string, kind: string) => `${title.toLowerCase()}|${due}|${kind}`;
+/** The same task for several people: each gets their own copy. The first one (`first`) holds the post, reel or other deliverable, so it counts once in the brand's month and goes live once. */
+export function copies(x: Pick<Line, 'kind' | 'details' | 'who'> & { first?: string }, nameOf: (id: string) => string) {
+  const first = x.first ?? x.who[0], once = countsOnce(x.kind);
+  return x.who.map((who) => who === first || !once ? { who, kind: x.kind, details: x.details } : { who, kind: '', details: [`${workOf(x.kind)!.label}, shared with ${nameOf(first)}, who has the main task.`, x.details].filter(Boolean).join('\n\n').slice(0, 3000) });
+}
+/** Whether this type is one of the things a brand gets every month. */
+export const countsOnce = (kind: string) => !!kind && outputsIn([kind]).some((o) => o.kinds.includes(kind));
 /** Where this type of work usually goes, as long as the brand is there. */
 export const placeFor = (kind: string, p: Pick<Project, 'platforms'>) => { const on = workOf(kind)?.on ?? ''; return on && p.platforms?.length && !p.platforms.includes(on) ? p.platforms[0] : on; };
 /** Rows copied from a sheet, with or without its first row. One column of words is a list of what to do. */
@@ -62,10 +69,12 @@ export function readCalendar(text: string | string[][], p: Pick<Project, 'platfo
   const kinds = [...WORK.map((w) => [w.id, w.label]), ...Object.keys(p.monthly ?? {}).filter(isOwn).map((id) => [id, workOf(id)!.label])];
   const kindOf = (s: string) => { const k = plain(s), one = k.replace(/s$/, ''); return SAME[k] ?? SAME[one] ?? kinds.find(([id, label]) => [k, one].some((x) => x === plain(label) || x === id))?.[0] ?? ''; };
   const whoIs = (s: string) => { const k = s.trim().toLowerCase().replace(/\s+/g, ' '); if (!k) return ''; if (k === 'me') return staff.some((x) => x.id === me.id) ? me.id : ''; const full = staff.filter((x) => x.name.toLowerCase() === k || x.email?.toLowerCase() === k), l = full.length ? full : staff.filter((x) => x.name.toLowerCase().split(' ')[0] === k); return l.length === 1 ? l[0].id : ''; };
+  // "Zoya, Harsh Patel", "Zoya & Harsh" or "Zoya and Harsh": each name is looked up. A name that is not found is said, not dropped.
+  const whoAre = (s: string) => { const all = whoIs(s), l = all || !s.trim() ? [s] : s.split(/\s*[,;/&+|\n]\s*|\s+and\s+/i).filter(Boolean); return { ids: [...new Set(l.map(whoIs).filter(Boolean))], lost: l.filter((x) => x.trim() && !whoIs(x)) }; };
   const known = new Set(there.map((t) => sameTask(t.title, t.dueDate, t.kind)));
   return { problem: '', lines: body.map((g, i) => {
-    const full = g('title').replace(/\s+/g, ' '), title = full.slice(0, 160), due = readDay(g('due'), monthFirst), kind = kindOf(g('kind')), who = whoIs(g('who')), state = plain(g('status')), notes: string[] = [];
-    if (g('due') && !due) notes.push(`"${g('due').slice(0, 30)}" is not a date`); if (g('who') && !who) notes.push(`"${g('who').slice(0, 40)}" is not on this brand, or the name fits more than one person`); if (g('kind') && !kind) notes.push(`Post type "${g('kind').slice(0, 30)}" is not known, so it is left empty`);
+    const full = g('title').replace(/\s+/g, ' '), title = full.slice(0, 160), due = readDay(g('due'), monthFirst), kind = kindOf(g('kind')), { ids: who, lost } = whoAre(g('who')), state = plain(g('status')), notes: string[] = [];
+    if (g('due') && !due) notes.push(`"${g('due').slice(0, 30)}" is not a date`); for (const x of lost) notes.push(`"${x.slice(0, 40)}" is not on this brand, or the name fits more than one person`); if (g('kind') && !kind) notes.push(`Post type "${g('kind').slice(0, 30)}" is not known, so it is left empty`);
     const doing = /^(inprogress|doing|started|ongoing|wip)$/.test(state), done = /^(done|completed?|posted|published|live|approved|finished)$/.test(state);
     if (state && !doing && !done && !/^(todo|pending|notstarted|planned|new|open|scheduled)$/.test(state)) notes.push(`"${g('status').slice(0, 30)}" starts in To do`);
     const id = sameTask(title, due, kind), dead = title.length < 2, skip = dead ? 'No purpose written' : known.has(id) ? 'Already on this brand' : done ? 'Already finished. Tick it to add it as To do' : ''; if (!dead) known.add(id);

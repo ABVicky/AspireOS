@@ -1,33 +1,43 @@
-import { ChartNoAxesColumn, ListChecks, Plus, Settings, Pencil } from 'lucide-react';
+import { ChartNoAxesColumn, ListChecks, Plus, Search, Settings, Pencil, UserCog } from 'lucide-react';
 import { collection, collectionGroup, limit, orderBy, query, where } from 'firebase/firestore';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { cancelInvite, invitePerson, setManagers, updatePerson } from '../data';
 import { db } from '../firebase';
-import { ago, deptsOf, inDept, kindText, names, roleText, taskKey, toggle, managersFirst } from '../lib';
+import { ago, deptsOf, inDept, kindText, names, roleText, taskKey, today, toggle, managersFirst } from '../lib';
 import { Slide } from '../motion';
-import { HALF_YEAR, useProjects, useTasksOf } from '../queries';
+import { HALF_YEAR, useOpenTasks, useProjects, useTasksOf, useTeamTasks } from '../queries';
 import { WinnerBadge } from './RewardBits';
 import { useAct, useLive, useSession } from '../state';
 import type { JoinRequest, Person, PersonFields, Role, Update } from '../types';
-import { Avatar, Face, Btn, Dialog, Empty, Field, FormEnd, Loading, MustNote, PageTitle, Panel, PeoplePick, Problem } from '../ui';
+import { Avatar, BrandMark, deptHue, Face, Btn, Dialog, Empty, Field, FormEnd, Load, Loading, MustNote, PageTitle, Panel, PeoplePick, Problem } from '../ui';
 import { Dashboard, viewOf } from './Dashboard';
 import { TaskDialog, TaskRow } from './Tasks';
 
 export function PeoplePage() {
-  const { me, people, departments, deptsName, find } = useSession(); const [sp, setSp] = useSearchParams(); const wanted = sp.get('find') ?? ''; const [q, setQ] = useState(wanted); useEffect(() => { if (wanted) setQ(wanted); }, [wanted]); const [add, setAdd] = useState(false); const boss = me.role === 'management'; const { act, busy } = useAct();
+  const { me, people, departments, deptsName } = useSession(); const [sp, setSp] = useSearchParams(); const wanted = sp.get('find') ?? ''; const [q, setQ] = useState(wanted); useEffect(() => { if (wanted) setQ(wanted); }, [wanted]); const [add, setAdd] = useState(false); const boss = me.role === 'management'; const { act, busy } = useAct();
   const invites = useLive<PersonFields & { id: string }>(boss ? 'invites' : null, () => collection(db, 'invites'));
   const d = sp.get('department') ?? ''; const s = q.trim().toLowerCase();
-  const match = (p: Person) => (!d || inDept(p, d)) && (!s || `${p.name} ${p.jobTitle} ${deptsName(p)}`.toLowerCase().includes(s)); const on = people.filter((p) => p.active && match(p)); const off = boss ? people.filter((p) => !p.active && match(p)) : [];
-  const groups = [{ id: null as string | null, name: 'Management' }, ...departments].map((g) => ({ ...g, list: managersFirst(on.filter((p) => inDept(p, g.id))) })).filter((g) => g.list.length && (!d || g.id === d));
+  // How much each person has open. Management sees everyone's, a manager their own team's, nobody else any.
+  const { list: brands } = useProjects(), [only, setOnly] = useState<'busy' | 'late' | 'none' | ''>('');
+  const all = useOpenTasks(boss), team = useTeamTasks(), work = boss ? all : team, load = new Map<string, { n: number; late: number; dots: string[] }>();
+  for (const t of work.data) if (t.status !== 'done') { const x = load.get(t.assigneeId) ?? { n: 0, late: 0, dots: [] }; const late = t.dueDate < today(); x.n++; if (late) x.late++; x.dots.push(late ? 'late' : t.status); load.set(t.assigneeId, x); }
+  const watch = (p: Person) => p.active && p.role !== 'management' && !work.error && (boss || p.managerIds.includes(me.id)), known = (p: Person) => watch(p) && !work.loading;
+  const fits = { busy: (p: Person) => !!load.get(p.id), late: (p: Person) => !!load.get(p.id)?.late, none: (p: Person) => !load.get(p.id) }, watched = people.filter(watch); // The numbers keep their place while they load, so the cards do not move.
+  const match = (p: Person) => (!only || (known(p) && fits[only](p))) && (!s || `${p.name} ${p.jobTitle} ${deptsName(p)}`.toLowerCase().includes(s)); const on = people.filter((p) => p.active && match(p)); const off = boss && !d && !only ? people.filter((p) => !p.active && match(p)) : [];
+  // Your own departments come first.
+  const mine = (g: string | null) => +(g !== null && inDept(me, g)), every = [{ id: null as string | null, name: 'Management' }, ...departments].map((g) => ({ ...g, key: g.id ?? 'management', list: managersFirst(on.filter((p) => inDept(p, g.id))) })).sort((a, b) => mine(b.id) - mine(a.id));
+  const groups = every.filter((g) => g.list.length && (!d || g.key === d)), pick = (k: string) => setSp(k ? { department: k } : {}, { replace: true });
   const sees = (p: Person) => boss || p.managerIds.includes(me.id) || p.id === me.id;
-  const row = (p: Person) => { const c = <><Avatar id={p.id} name={p.name} dept={p.departmentId} open={!sees(p)} /><span className="lead"><span><b>{p.name}</b>{p.role === 'manager' && <span className="tag">Manager</span>}</span><span className="soft">{p.jobTitle || roleText[p.role]}</span><WinnerBadge id={p.id} /></span><span className="soft">{p.managerIds.length > 0 && `Reports to ${names(p.managerIds.map((i) => find(i)?.name ?? 'Unknown'))}`}</span><span className="soft mail">{p.email}</span></>; return <li key={p.id} className={sees(p) ? '' : 'flat'}>{sees(p) ? <><Link to={`/people/${p.id}`}>{c}</Link><Face id={p.id} name={p.name} over /></> : c}</li>; };
-  return <><header className="page"><PageTitle>People</PageTitle>{boss && <Btn look="main" onClick={() => setAdd(true)}><Plus size={18} aria-hidden="true" />Add a person</Btn>}</header>
-    <div className="filters"><select aria-label="Department" value={d} onChange={(e) => setSp(e.target.value ? { department: e.target.value } : {}, { replace: true })}><option value="">All departments</option>{departments.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select><input type="search" aria-label="Search people" placeholder="Filter this list" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    {invites.data.length > 0 && <Panel title="Added, not signed up yet"><ul className="rows">{invites.data.map((i) => <li key={i.id} className="flat"><span className="lead"><b>{i.name}</b><span className="soft">{i.email}, {deptsName(i)}</span></span><Btn small disabled={busy} onClick={() => act(() => cancelInvite(db, i.id), `${i.name} can no longer sign up`)}>Cancel invite</Btn></li>)}</ul></Panel>}
-    {groups.map((g) => <Panel key={g.name} title={g.name} side={<span className="soft">{g.list.length}</span>}><ul className="rows people staff">{g.list.map(row)}</ul></Panel>)}
-    {off.length > 0 && <Panel title="Switched off"><ul className="rows people staff">{off.map(row)}</ul></Panel>}
-    {!groups.length && !off.length && <Empty>Nobody matches that search.</Empty>}{add && <PersonDialog onClose={() => setAdd(false)} />}</>;
+  const row = (p: Person) => { const x = load.get(p.id), at = brands.filter((b) => b.stage === 'active' && b.memberIds.includes(p.id)), c = <><span className={`band ${deptHue(p.departmentId)}`} aria-hidden="true" /><Avatar id={p.id} name={p.name} dept={p.departmentId} open={!sees(p)} /><span className="lead"><span className="nm"><b>{p.name}</b>{p.id === me.id && <span className="soft">You</span>}{p.role === 'manager' && <span className="tag"><UserCog size={13} strokeWidth={2.4} aria-hidden="true" />Manager</span>}</span><span className="soft">{p.jobTitle || roleText[p.role]}</span><WinnerBadge id={p.id} />{at.length > 0 && <span className="at-brands" title={names(at.map((b) => b.name))}>{at.slice(0, 4).map((b) => <BrandMark key={b.id} id={b.id} name={b.name} size="s" />)}{at.length > 4 && <span className="soft" aria-hidden="true">+{at.length - 4}</span>}<span className="sr">Works on {names(at.map((b) => b.name))}</span></span>}</span>{known(p) && <Load n={<>{x && <span className="load-dots" aria-hidden="true">{x.dots.sort((a, b) => +(b === 'late') - +(a === 'late')).slice(0, 8).map((k, i) => <i key={i} className={`d-${k}`} />)}</span>}{x ? `${x.n} open` : <><span className="if-wide">No open tasks</span><span className="if-phone">0 open</span></>}</>} late={x?.late ?? 0} />}</>; return <li key={p.id} className={`${sees(p) ? '' : 'flat'}${p.role === 'manager' ? ` chief ${deptHue(p.departmentId).replace('hue', 'in')}` : ''}`}>{sees(p) ? <><Link to={`/people/${p.id}`}>{c}</Link><Face id={p.id} name={p.name} over /></> : c}</li>; };
+  const chip = (k: string, name: string, n: number) => <button key={k} type="button" aria-pressed={d === k} onClick={() => pick(k)}>{name} <span>{n}</span></button>;
+  const group = (key: string, name: string, list: Person[]) => <section key={key} className="staff-group" aria-label={name} style={{ '--a': Math.min(list.length, 4), '--b': Math.min(list.length, 3) } as CSSProperties}><h2>{name} <span className="soft">{list.length}</span></h2><ul className="rows people staff">{list.map(row)}</ul></section>;
+  return <><header className="page people-top"><PageTitle>People</PageTitle><label className="find-box"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Search people" placeholder="Search by name or job" value={q} onChange={(e) => setQ(e.target.value)} /></label>{boss && <Btn look="main" onClick={() => setAdd(true)}><Plus size={18} aria-hidden="true" />Add a person</Btn>}</header>
+    {watched.length > 0 && <>{!boss && <h2 className="strip-name">Your team</h2>}<div className="load-strip" role="group" aria-label={boss ? 'Workload' : "Your team's workload"}>{([['busy', 'With open tasks'], ['late', 'With late tasks'], ['none', 'No open tasks']] as const).map(([k, t]) => <button key={k} type="button" className={`k-${k}`} aria-pressed={only === k} disabled={work.loading} onClick={() => setOnly(only === k ? '' : k)}><b>{work.loading ? '\u2013' : watched.filter(fits[k]).length}</b><span>{t}</span></button>)}</div></>}
+    <div className="people-bar"><Slide swap className="tabs show dept-tabs" role="group" aria-label="Department">{chip('', 'Everyone', on.length)}{every.filter((g) => g.list.length || g.key === d).map((g) => chip(g.key, g.name, g.list.length))}</Slide></div>
+    {invites.data.length > 0 && <Panel title="Added, not signed up yet" side={<span className="soft">{invites.data.length}</span>}><ul className="rows">{invites.data.map((i) => <li key={i.id} className="flat"><span className="lead"><b>{i.name}</b><span className="soft">{i.email}, {deptsName(i)}</span></span><Btn small disabled={busy} onClick={() => act(() => cancelInvite(db, i.id), `${i.name} can no longer sign up`)}>Cancel invite</Btn></li>)}</ul></Panel>}
+    <div className="staff-all">{groups.map((g) => group(g.key, g.name, g.list))}{off.length > 0 && group('off', 'Switched off', off)}</div>
+    {!groups.length && !off.length && <div className="panel"><Empty action={<Btn onClick={() => { setQ(''); setOnly(''); pick(''); }}>Show everyone</Btn>}>Nobody matches.</Empty></div>}{add && <PersonDialog onClose={() => setAdd(false)} />}</>;
 }
 const MOST = 5;
 function PersonDialog({ person, onClose }: { person?: Person; onClose: () => void }) {
